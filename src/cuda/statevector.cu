@@ -20,8 +20,9 @@ namespace {
 
 constexpr int kBlockSize = 256;
 // The kernels use grid-stride loops, so capping the grid keeps it within int for
-// any state size without skipping work items.
-constexpr std::size_t kMaxBlocks = std::size_t{1} << 16;
+// any state size without skipping work items. The cap is low (2^20 work items)
+// so that the 23-qubit tests make those loops take more than one step.
+constexpr std::size_t kMaxBlocks = std::size_t{1} << 12;
 // Probabilities are copied to the host through a device buffer of this many
 // doubles (32 MiB), so they never need a second full-size device array.
 constexpr std::size_t kChunkSize = std::size_t{1} << 22;

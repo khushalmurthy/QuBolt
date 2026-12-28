@@ -199,7 +199,8 @@ TYPED_TEST(CudaStateVectorTest, InitialState) {
 TYPED_TEST(CudaStateVectorTest, EveryTargetOnEntangledState) {
   for (int n = 1; n <= 10; ++n) {
     for (int k = 0; k < n; ++k) {
-      const std::uint64_t seed = 1000u * n + k;
+      const std::uint64_t seed =
+          1000 * static_cast<std::uint64_t>(n) + static_cast<std::uint64_t>(k);
       std::mt19937_64 rng(seed);
       Circuit circuit = entangled_circuit(n, rng);
       circuit.push_back(random_u3(rng, -1, k));
@@ -219,7 +220,9 @@ TYPED_TEST(CudaStateVectorTest, EveryControlTargetPairOnEntangledState) {
     for (int control = 0; control < n; ++control) {
       for (int target = 0; target < n; ++target) {
         if (control == target) continue;
-        const std::uint64_t seed = 100000u * n + 100u * control + target;
+        const std::uint64_t seed = 100000 * static_cast<std::uint64_t>(n) +
+                                   100 * static_cast<std::uint64_t>(control) +
+                                   static_cast<std::uint64_t>(target);
         std::mt19937_64 rng(seed);
         Circuit circuit = entangled_circuit(n, rng);
         circuit.push_back(random_u3(rng, control, target));
@@ -253,16 +256,30 @@ TYPED_TEST(CudaStateVectorTest, RandomCircuits) {
   }
 }
 
-// 2^23 states take two probability chunks of 2^22; qubit 22 selects the chunk.
-TYPED_TEST(CudaStateVectorTest, TwentyThreeQubitsCrossProbabilityChunks) {
+// At n = 23 every kernel has more work items than one launch covers (2^20), so
+// each grid-stride loop must wrap: 2^22 pairs for apply_1q, 2^21 for
+// apply_controlled_1q and 2^22 amplitudes per probability chunk. There are two
+// such chunks, selected by qubit 22.
+TYPED_TEST(CudaStateVectorTest, TwentyThreeQubitsWrapGridAndCrossProbabilityChunks) {
   constexpr int n = 23;
   constexpr std::uint64_t kSeed = 2323;
   std::mt19937_64 rng(kSeed);
-  const Circuit circuit = {
-      random_u3(rng, -1, 0),  random_u3(rng, -1, 22), random_u3(rng, -1, 11),
-      random_u3(rng, -1, 21), random_u3(rng, 22, 0),  random_u3(rng, 0, 22),
-      random_u3(rng, 21, 22),
-  };
+  // Rotations near pi/2 on every qubit make all amplitudes non-negligible, so a
+  // skipped work item anywhere shows up.
+  std::uniform_real_distribution<double> theta(1.3, 1.8);
+  std::uniform_real_distribution<double> phase(-std::numbers::pi, std::numbers::pi);
+  Circuit circuit;
+  for (int q = 0; q < n; ++q) {
+    const double t = theta(rng);
+    const double phi = phase(rng);
+    const double lambda = phase(rng);
+    std::ostringstream label;
+    label.precision(17);
+    label << "u3(" << t << ", " << phi << ", " << lambda << ")";
+    circuit.push_back({-1, q, g::u3(t, phi, lambda), label.str()});
+  }
+  for (const auto& [control, target] : {std::pair{22, 0}, std::pair{0, 22}, std::pair{21, 22}})
+    circuit.push_back(random_u3(rng, control, target));
   SCOPED_TRACE(::testing::Message() << "seed " << kSeed << "\n" << describe(circuit));
 
   qcsim::cuda::StateVector<TypeParam> got(n);
@@ -272,7 +289,19 @@ TYPED_TEST(CudaStateVectorTest, TwentyThreeQubitsCrossProbabilityChunks) {
   ASSERT_TRUE(amplitudes_match(got, want));
 
   const std::vector<double> want_probs = want.probabilities();
-  ASSERT_TRUE(probabilities_match(got.probabilities(), want_probs, tolerance<TypeParam>()));
+  const std::vector<double> got_probs = got.probabilities();
+  ASSERT_TRUE(probabilities_match(got_probs, want_probs, tolerance<TypeParam>()));
+
+  // Probabilities here are around 1e-7, below the float tolerance above. Check
+  // them tightly against the device's own amplitudes, squared in double.
+  std::vector<double> squared;
+  squared.reserve(want_probs.size());
+  for (const auto& a : got.amplitudes()) {
+    const double re = a.real();
+    const double im = a.imag();
+    squared.push_back(re * re + im * im);
+  }
+  ASSERT_TRUE(probabilities_match(got_probs, squared, 1e-12));
 
   // Both chunks must be drawn from, and only where the CPU state has weight.
   const auto shots = got.sample(10000, kSeed);
@@ -352,7 +381,10 @@ TYPED_TEST(CudaStateVectorTest, SampleIsUnbiasedWhenNormIsNotOne) {
   }
 }
 
-// Repeating one gate accumulates its rounding error in the same direction.
+// Smoke test: sampling still works after many repeats of one gate, which
+// accumulate rounding error in the same direction. The drift is far too small to
+// show in the counts, so this cannot detect missing scaling by the total; the
+// non-unit-norm test above does that.
 TYPED_TEST(CudaStateVectorTest, SampleAfterAccumulatedDrift) {
   constexpr int kShots = 1'000'000;
   constexpr std::uint64_t kSeed = 4242;

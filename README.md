@@ -6,7 +6,7 @@ See [DESIGN.md](DESIGN.md) for conventions (qubit ordering, matrix layout).
 
 ## Requirements
 
-- CMake 3.24+ and Ninja
+- CMake 3.25+ and Ninja
 - A C++20 compiler (Clang 15+ or GCC 12+)
 - Optional: OpenMP (on macOS: `brew install libomp`)
 - Optional: CUDA toolkit, with `-DQCSIM_ENABLE_CUDA=ON`

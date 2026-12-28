@@ -95,3 +95,19 @@ def test_unknown_backend_is_rejected(qcsim_run):
     )
     assert proc.returncode != 0
     assert "unknown backend" in proc.stderr
+
+
+@pytest.mark.parametrize(
+    "args", [["--backend"], ["--bogus", "cpu"], ["cpu"], ["--backend", "cpu", "x"]]
+)
+def test_usage_error(qcsim_run, args):
+    proc = subprocess.run(
+        [str(qcsim_run), *args],
+        input="qubits 1\n",
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode != 0
+    assert "usage: qcsim_run" in proc.stderr
+    assert proc.stdout == ""
