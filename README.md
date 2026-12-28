@@ -9,7 +9,7 @@ See [DESIGN.md](DESIGN.md) for conventions (qubit ordering, matrix layout).
 - CMake 3.25+ and Ninja
 - A C++20 compiler (Clang 15+ or GCC 12+)
 - Optional: OpenMP (on macOS: `brew install libomp`)
-- Optional: CUDA toolkit, with `-DQCSIM_ENABLE_CUDA=ON`
+- Optional: CUDA toolkit 12.1+, with `-DQCSIM_ENABLE_CUDA=ON`
 - For the Python differential tests: [uv](https://docs.astral.sh/uv/)
 
 ## Build
@@ -36,7 +36,7 @@ uv run pytest -q
 
 ## CUDA backend
 
-Needs an NVIDIA GPU, CUDA 12+, CMake 3.25+ and Ninja.
+Needs an NVIDIA GPU, CUDA 12.1+, CMake 3.25+ and Ninja.
 
 ```sh
 cmake --preset cuda-debug     # or: cuda-release
@@ -76,6 +76,26 @@ That is L2 cache bandwidth, not memory bandwidth: they touch only 4 MiB, the siz
 of the T4's L2, while the reference touches the full 8 MiB state. With control
 qubit 0 or 1 the same 4 MiB is spread over all the state's cache lines, so those
 rows stay near 50%.
+
+### Gate fusion benchmark
+
+`qcsim::fuse(circuit, k)` multiplies neighboring gates into matrices on up to `k`
+qubits, so the state is read and written fewer times. `bench_fusion` times two
+28-qubit circuits, unfused and with `k` = 1 to 5, in both precisions:
+
+- `random`: 10 layers of a random `u3` on every qubit, then CX on random pairs.
+- `qft`: the quantum Fourier transform with its final swaps.
+
+```sh
+build/cuda-release/bench/bench_fusion build/cuda-release/bench_fusion.csv
+```
+
+The best `k` depends on the GPU, the precision and the circuit, so the caller
+chooses it. Arithmetic per amplitude doubles with each extra qubit. A T4 does
+double-precision math at 1/32 of its single-precision rate, so a smaller `k` is
+expected to win there in complex128. In the QFT most gates are controlled and
+already touch only half the state, so fusion has less to gain. No measured
+results are recorded yet.
 
 ## Run a circuit
 
