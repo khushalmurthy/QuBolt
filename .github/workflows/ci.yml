@@ -61,9 +61,14 @@ jobs:
         run: >
           cmake -S . -B build/cuda-ci -G Ninja -DCMAKE_BUILD_TYPE=Release
           -DQCSIM_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;89"
+          -DQCSIM_BENCH_VARIANTS=ON
 
       - name: Build
         run: cmake --build build/cuda-ci
+
+      # Needs no GPU. Also proves that tune_t4.sh can read real cuobjdump output.
+      - name: Count the kernels' SASS instructions
+        run: bench/tune_t4.sh --sass build/cuda-ci/bench/bench_variants sass.csv
 
       # A second build with the cuStateVec benchmark: compile and link only. The
       # wheel is manylinux_2_28, which Ubuntu 22.04's pip accepts (needs 20.3).

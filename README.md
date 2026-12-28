@@ -185,6 +185,17 @@ so above 1 means qcsim is faster. The full data is in
 - **`k` = 5:** cuStateVec takes about 40% less time. It does not show the slowdown that
   qcsim has at `k` = 5.
 
+### Kernel experiments
+
+`bench_variants`, built only with `QCSIM_BENCH_VARIANTS=ON`, times experimental versions
+of the `apply_matrix` kernel against the library's, which it does not change. On a T4,
+one command builds it, counts the kernels' SASS instructions, tests the clock sampler,
+times the variants, records a new `bench_cuda` baseline and prints a summary:
+
+```sh
+bench/tune_t4.sh
+```
+
 ## Run a circuit
 
 ```sh
