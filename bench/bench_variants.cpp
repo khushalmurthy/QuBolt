@@ -108,7 +108,8 @@ __device__ void add_product(thrust::complex<Real>& sum, Real re, Real im,
 
 // Two kernels and not one with a matrix accessor: taking the address of a by-value
 // argument can make the compiler copy it to local memory, which is a different test.
-// The device matrix is __restrict__ because a by-value one cannot alias the state either.
+// The device matrix is deliberately not __restrict__: the compiler then loaded all of it
+// ahead of the item loop, spilled it to local memory and doubled the code size.
 // `#pragma unroll 1` keeps the row loop; the column loop is always unrolled, so that
 // `in` stays in registers.
 
@@ -142,8 +143,7 @@ __global__ void variant_value_kernel(thrust::complex<Real>* amps, std::size_t it
 
 template <class Real, int K, bool LoopRows, bool Fma>
 __global__ void variant_device_kernel(thrust::complex<Real>* amps, std::size_t items,
-                                      GateShape<Real, K> gate,
-                                      const DeviceEntry<Real>* __restrict__ matrix) {
+                                      GateShape<Real, K> gate, const DeviceEntry<Real>* matrix) {
   constexpr std::size_t kDim = GateShape<Real, K>::kDim;
   const std::size_t step = static_cast<std::size_t>(blockDim.x) * gridDim.x;
   for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < items;
