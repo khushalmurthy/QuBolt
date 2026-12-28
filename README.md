@@ -36,7 +36,7 @@ uv run pytest -q
 
 ## CUDA backend
 
-Needs an NVIDIA GPU, CUDA 12.1+, CMake 3.25+ and Ninja.
+Needs an NVIDIA GPU (Volta or newer), driver R530 or newer, CUDA 12.1+, CMake 3.25+ and Ninja.
 
 ```sh
 cmake --preset cuda-debug     # or: cuda-release
@@ -93,7 +93,8 @@ build/cuda-release/bench/bench_fusion build/cuda-release/bench_fusion.csv
 The best `k` depends on the GPU, the precision and the circuit, so the caller
 chooses it. Arithmetic per amplitude doubles with each extra qubit. A T4 does
 double-precision math at 1/32 of its single-precision rate, so a smaller `k` is
-expected to win there in complex128. In the QFT most gates are controlled and
+expected to win there in complex128. `k` = 1 merges nothing in these two circuits,
+so it should match unfused. In the QFT most gates are controlled and
 already touch only half the state, so fusion has less to gain. No measured
 results are recorded yet.
 

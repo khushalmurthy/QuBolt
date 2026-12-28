@@ -63,11 +63,12 @@ OpenQASM front end.
 `fuse(circuit, max_qubits)` is greedy. A gate may join any block that is not
 earlier than the last block touching one of its qubits, as long as the block stays
 within `max_qubits`. The gate then moves only past blocks that share no qubit with
-it, and those commute with it. Two kinds of gate are left as they are:
+it, and those commute with it. Three kinds of gate are left as they are:
 
 - A gate alone in its block. The controlled kernel touches half the state, and a
   dense 4x4 matrix would touch all of it.
 - A gate on more than `max_qubits` qubits.
+- An input `MatrixGate`, whatever its width.
 
 The pass has no cost model: in double precision a large `max_qubits` can be slower
 than no fusion. `bench_fusion` measures this.

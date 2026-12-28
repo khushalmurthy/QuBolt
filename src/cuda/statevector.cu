@@ -127,7 +127,7 @@ struct FusedGate {
 // already refer to the final index) turns the item number into the group's base.
 //
 // Every K-dependent loop is fully unrolled, so that all indices into `in` are
-// constants and the compiler keeps it in registers, not in local memory.
+// constants and the compiler can keep it in registers instead of local memory.
 template <class Real, int K>
 __global__ void apply_matrix_kernel(thrust::complex<Real>* amps, std::size_t items,
                                     FusedGate<Real, K> gate) {
@@ -162,7 +162,7 @@ void launch_apply_matrix(thrust::complex<Real>* amps, int num_qubits,
                          const std::vector<int>& qubits, const std::vector<cplx>& matrix) {
   using Fused = FusedGate<Real, K>;
   static_assert(std::is_trivially_copyable_v<Fused>);
-  // The limit on kernel parameters since CUDA 12.1.
+  // The limit on kernel parameters since CUDA 12.1, on Volta or newer GPUs.
   static_assert(sizeof(thrust::complex<Real>*) + sizeof(std::size_t) + sizeof(Fused) <= 32764);
 
   Fused gate{};

@@ -54,6 +54,7 @@ std::vector<Block> group(const Circuit& circuit, int max_qubits) {
       std::size_t first = 0;
       for (int q : qubits) first = std::max(first, last[static_cast<std::size_t>(q)]);
       std::size_t best_added = width + 1;
+      // Scans every candidate, so the pass is quadratic in circuit size at worst.
       for (std::size_t b = first; b < blocks.size(); ++b) {
         if (blocks[b].closed) continue;
         std::size_t added = 0;
