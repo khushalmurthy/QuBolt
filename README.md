@@ -58,8 +58,16 @@ free GPU memory.
 ```sh
 cmake --preset cuda-release
 cmake --build --preset cuda-release
-build/cuda-release/bench/bench_cuda results.csv
+build/cuda-release/bench/bench_cuda build/cuda-release/bench_cuda.csv
 ```
+
+Reading the results:
+
+- GB/s counts only the amplitudes a gate reads and writes, not the cache lines
+  moved. A controlled gate with a low control qubit uses only half of each line,
+  so about 50% of the reference is the expected ceiling there.
+- At 20 qubits the state (8 or 16 MiB) can fit in the L2 cache of a large GPU, so
+  those rows may show cache bandwidth instead of memory bandwidth.
 
 ## Run a circuit
 

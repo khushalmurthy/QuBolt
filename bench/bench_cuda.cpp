@@ -1,5 +1,8 @@
 // Measures how close the CUDA backend's gates get to the GPU's practical memory
 // bandwidth. Usage: bench_cuda [out.csv]. Compiled as CUDA (see CMakeLists.txt).
+//
+// The reference is measured at each size. At 20 qubits the state can fit in the
+// L2 cache of a large GPU, and those rows then show cache, not DRAM, bandwidth.
 
 #include <cuda_runtime.h>
 #include <thrust/complex.h>
@@ -263,7 +266,7 @@ GpuInfo query_gpu() {
 }
 
 // A quoted CSV field: embedded quotes are doubled.
-std::string quoted(const std::string& field) {
+std::string csv_quoted(const std::string& field) {
   std::string out = "\"";
   for (const char c : field) {
     if (c == '"') out += '"';
@@ -276,9 +279,9 @@ void write_rows(std::ofstream& csv, const GpuInfo& info, const char* precision, 
                 const std::vector<Row>& rows) {
   const double reference = gb_per_s(rows.front());
   for (const Row& row : rows) {
-    csv << quoted(info.gpu) << ',' << info.driver_version << ',' << info.cuda_driver_version << ','
-        << info.cuda_runtime_version << ',' << info.cuda_toolkit_version << ',' << precision << ','
-        << qubits << ',' << row.operation << ',';
+    csv << csv_quoted(info.gpu) << ',' << info.driver_version << ',' << info.cuda_driver_version
+        << ',' << info.cuda_runtime_version << ',' << info.cuda_toolkit_version << ',' << precision
+        << ',' << qubits << ',' << row.operation << ',';
     if (row.control >= 0) csv << row.control;
     csv << ',';
     if (row.target >= 0) csv << row.target;

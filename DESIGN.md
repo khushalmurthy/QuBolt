@@ -61,5 +61,6 @@ OpenQASM front end.
 - `src/cuda/` CUDA backend (`qcsim::cuda::StateVector<float|double>`), built only
   with `QCSIM_ENABLE_CUDA=ON`. `sample` copies the probabilities to the host, so
   it needs 8 * 2^n bytes of host RAM.
+- `bench/` CUDA gate benchmark, built only with `QCSIM_ENABLE_CUDA=ON`
 - `tests/cpp/` GoogleTest suite
 - `tests/py/` differential tests against Qiskit
