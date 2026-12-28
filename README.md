@@ -69,6 +69,14 @@ Reading the results:
 - At 20 qubits the state (8 or 16 MiB) can fit in the L2 cache of a large GPU, so
   those rows may show cache bandwidth instead of memory bandwidth.
 
+[bench/results/t4-baseline.csv](bench/results/t4-baseline.csv) is a baseline from
+a Tesla T4 (driver 580.82.07, CUDA 13.0). Its controlled gates at 20 qubits in
+complex64 with a middle or high control qubit show about 175% of the reference.
+That is L2 cache bandwidth, not memory bandwidth: they touch only 4 MiB, the size
+of the T4's L2, while the reference touches the full 8 MiB state. With control
+qubit 0 or 1 the same 4 MiB is spread over all the state's cache lines, so those
+rows stay near 50%.
+
 ## Run a circuit
 
 ```sh
