@@ -7,25 +7,19 @@
 
 #include <algorithm>
 #include <chrono>
-#include <cmath>
 #include <cstddef>
-#include <cstdint>
 #include <cstdio>
 #include <exception>
 #include <fstream>
 #include <iomanip>
-#include <numbers>
-#include <numeric>
-#include <random>
 #include <stdexcept>
 #include <string>
-#include <utility>
 #include <vector>
 
+#include "circuits.hpp"
 #include "common.hpp"
 #include "qcsim/circuit.hpp"
 #include "qcsim/cuda/statevector.hpp"
-#include "qcsim/gates.hpp"
 #include "qcsim/passes/fusion.hpp"
 
 namespace {
@@ -34,66 +28,9 @@ using namespace qcsim::bench;
 
 constexpr int kQubits = 28;
 constexpr int kMaxFusedQubits = 5;
-constexpr int kRandomLayers = 10;
-constexpr std::uint64_t kSeed = 1;
 // A run takes seconds, so launch latency is negligible and few runs are enough.
 constexpr int kWarmupRuns = 1;
 constexpr int kTimedRuns = 5;
-
-struct NamedCircuit {
-  const char* name;
-  qcsim::Circuit circuit;
-};
-
-// Each layer is a random u3 on every qubit, then CX on a random pairing. Numbers
-// come straight from the engine because the standard distributions differ between
-// libraries, and every machine must time the same circuit.
-qcsim::Circuit random_circuit() {
-  std::mt19937_64 rng(kSeed);
-  const auto angle = [&rng] {
-    const double unit = static_cast<double>(rng() >> 11) * 0x1.0p-53;
-    return (2 * unit - 1) * std::numbers::pi;
-  };
-  std::vector<int> order(kQubits);
-  std::iota(order.begin(), order.end(), 0);
-
-  qcsim::Circuit c;
-  c.num_qubits = kQubits;
-  for (int layer = 0; layer < kRandomLayers; ++layer) {
-    for (int q = 0; q < kQubits; ++q) {
-      const double theta = angle();
-      const double phi = angle();
-      const double lambda = angle();
-      c.ops.push_back(qcsim::Gate{-1, q, qcsim::gates::u3(theta, phi, lambda)});
-    }
-    for (std::size_t i = order.size() - 1; i > 0; --i)
-      std::swap(order[i], order[static_cast<std::size_t>(rng() % (i + 1))]);
-    for (std::size_t i = 0; i + 1 < order.size(); i += 2)
-      c.ops.push_back(qcsim::Gate{order[i], order[i + 1], qcsim::gates::X});
-  }
-  return c;
-}
-
-// Textbook QFT in Qiskit order, including the final swaps (three CX each).
-qcsim::Circuit qft_circuit() {
-  qcsim::Circuit c;
-  c.num_qubits = kQubits;
-  for (int target = kQubits - 1; target >= 0; --target) {
-    c.ops.push_back(qcsim::Gate{-1, target, qcsim::gates::H});
-    for (int control = target - 1; control >= 0; --control) {
-      const double theta = std::ldexp(std::numbers::pi, control - target);
-      c.ops.push_back(
-          qcsim::Gate{control, target, qcsim::Mat2{1.0, 0.0, 0.0, std::polar(1.0, theta)}});
-    }
-  }
-  for (int low = 0; low < kQubits / 2; ++low) {
-    const int high = kQubits - 1 - low;
-    c.ops.push_back(qcsim::Gate{low, high, qcsim::gates::X});
-    c.ops.push_back(qcsim::Gate{high, low, qcsim::gates::X});
-    c.ops.push_back(qcsim::Gate{low, high, qcsim::gates::X});
-  }
-  return c;
-}
 
 template <class Real>
 double median_circuit_ms(qcsim::cuda::StateVector<Real>& state, const qcsim::Circuit& circuit) {
@@ -132,10 +69,10 @@ void bench_circuit(std::ofstream& csv, const GpuInfo& info, const char* precisio
                 unfused_ms / ms);
     std::fflush(stdout);
     csv << csv_quoted(info.gpu) << ',' << info.driver_version << ',' << info.cuda_driver_version
-        << ',' << info.cuda_runtime_version << ',' << info.cuda_toolkit_version << ','
-        << input.name << ',' << precision << ',' << kQubits << ',' << k << ','
-        << input.circuit.ops.size() << ',' << circuit.ops.size() << ',' << fusion_ms << ','
-        << kTimedRuns << ',' << ms << ',' << unfused_ms / ms << '\n';
+        << ',' << info.cuda_runtime_version << ',' << info.cuda_toolkit_version << ',' << input.name
+        << ',' << precision << ',' << kQubits << ',' << k << ',' << input.circuit.ops.size() << ','
+        << circuit.ops.size() << ',' << fusion_ms << ',' << kTimedRuns << ',' << ms << ','
+        << unfused_ms / ms << '\n';
     if (!csv.flush()) throw std::runtime_error("writing the CSV failed");
   }
 }
@@ -167,11 +104,11 @@ int run_all(const char* path) {
   std::printf("GPU: %s\nDriver: %s\nCUDA: driver supports %s, runtime %s, toolkit %s\n\n",
               info.gpu.c_str(), info.driver_version.c_str(), info.cuda_driver_version.c_str(),
               info.cuda_runtime_version.c_str(), info.cuda_toolkit_version.c_str());
-  std::printf("%-8s %-10s %8s %6s %6s %11s %12s %9s\n", "circuit", "precision", "k", "gates",
-              "ops", "fusion ms", "circuit ms", "speedup");
+  std::printf("%-8s %-10s %8s %6s %6s %11s %12s %9s\n", "circuit", "precision", "k", "gates", "ops",
+              "fusion ms", "circuit ms", "speedup");
 
-  const std::vector<NamedCircuit> circuits = {{"random", random_circuit()},
-                                              {"qft", qft_circuit()}};
+  const std::vector<NamedCircuit> circuits = {{"random", random_circuit(kQubits)},
+                                              {"qft", qft_circuit(kQubits)}};
   bool complete = bench<float>(csv, info, "complex64", circuits);
   complete &= bench<double>(csv, info, "complex128", circuits);
 

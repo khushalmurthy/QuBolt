@@ -10,6 +10,7 @@ See [DESIGN.md](DESIGN.md) for conventions (qubit ordering, matrix layout).
 - A C++20 compiler (Clang 15+ or GCC 12+)
 - Optional: OpenMP (on macOS: `brew install libomp`)
 - Optional: CUDA toolkit 12.1+, with `-DQCSIM_ENABLE_CUDA=ON`
+- Optional: NVIDIA cuStateVec, only for the [comparison benchmark](#custatevec-comparison)
 - For the Python differential tests: [uv](https://docs.astral.sh/uv/)
 
 ## Build
@@ -119,6 +120,62 @@ Why the best `k` varies:
 `k` = 5 is slower than `k` = 4 in every case, even in complex64, where it runs fewer
 operations and arithmetic alone predicted it to be the fastest. This slowdown is
 unexplained.
+
+### cuStateVec comparison
+
+`bench_custatevec` times the two circuits above on qcsim and on
+[NVIDIA cuStateVec](https://docs.nvidia.com/cuda/cuquantum/latest/custatevec/index.html),
+unfused and fused with `k` = 2 to 5. cuStateVec is optional: only this benchmark
+uses it, and only with `QCSIM_ENABLE_CUSTATEVEC=ON`. The package must match the
+major version of your CUDA toolkit: `custatevec-cu12` or `custatevec-cu13`.
+
+```sh
+pip install custatevec-cu13==1.16.0
+site="$(pip show custatevec-cu13 | sed -n 's/^Location: //p')"
+cmake --preset cuda-release -DQCSIM_ENABLE_CUSTATEVEC=ON -DCUQUANTUM_ROOT="$site/cuquantum"
+cmake --build --preset cuda-release
+build/cuda-release/bench/bench_custatevec --self-test --qubits 20
+build/cuda-release/bench/bench_custatevec build/cuda-release/bench_custatevec.csv
+```
+
+How the comparison is kept fair:
+
+- Both libraries run the same gates or the same fused matrices, in the same
+  precision. Timed runs alternate between them.
+- Before timing, both must produce the same state: fidelity > 1 - 1e-10, and a
+  relative error below 1e-4, which also catches a wrong norm or global phase.
+  `--self-test` swaps control and target in cuStateVec's gates and exits 0 only if
+  the check catches it.
+- cuStateVec is called only through `custatevecApplyMatrix`. Its own gate fusion and
+  its calls for diagonal and permutation gates are not used, so this compares gate
+  kernels, not the best time cuStateVec can reach.
+
+To split a long run, use `--circuit random|qft` and `--precision complex64|complex128`.
+Rows are saved as they are measured. An existing output file is overwritten, so give
+each part its own file. 28 qubits in complex128 needs about 8.7 GB of free GPU memory
+for the two states, plus cuStateVec's workspace, and 4.3 GB of host RAM.
+
+Measured on a Tesla T4 (driver 580.82.07, CUDA 13.0, cuStateVec 1.16.0) at 28 qubits
+in complex64. Times are medians of 5 runs. The ratio is cuStateVec time / qcsim time,
+so above 1 means qcsim is faster. The full data is in
+[bench/results/t4-custatevec-complex64.csv](bench/results/t4-custatevec-complex64.csv).
+**28 qubits in complex128 has not been run yet.**
+
+| Circuit | | Unfused | k=2 | k=3 | k=4 | k=5 |
+|---|---|---|---|---|---|---|
+| random | qcsim | 6.84 s | 2.70 s | 1.58 s | 1.70 s | 2.84 s |
+| random | cuStateVec | 6.35 s | 2.53 s | 1.82 s | 1.81 s | 1.73 s |
+| random | ratio | 0.93 | 0.94 | noisy | noisy | 0.61 |
+| qft | qcsim | 5.42 s | 4.93 s | 3.89 s | 2.94 s | 5.15 s |
+| qft | cuStateVec | 5.04 s | 4.58 s | 3.84 s | 2.98 s | 2.91 s |
+| qft | ratio | 0.93 | 0.93 | noisy | noisy | 0.56 |
+
+- **Unfused and `k` = 2:** cuStateVec takes 6-7% less time.
+- **`k` = 3 and 4:** too noisy to call a winner. cuStateVec's `k` = 3 runs on `random`
+  spread by 22% of their median. qcsim's `k` = 3 time on `random` was 21% lower than in
+  [t4-fusion.csv](bench/results/t4-fusion.csv). The cause is unknown.
+- **`k` = 5:** cuStateVec takes about 40% less time. It does not show the slowdown that
+  qcsim has at `k` = 5.
 
 ## Run a circuit
 
