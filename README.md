@@ -90,13 +90,35 @@ qubits, so the state is read and written fewer times. `bench_fusion` times two
 build/cuda-release/bench/bench_fusion build/cuda-release/bench_fusion.csv
 ```
 
-The best `k` depends on the GPU, the precision and the circuit, so the caller
-chooses it. Arithmetic per amplitude doubles with each extra qubit. A T4 does
-double-precision math at 1/32 of its single-precision rate, so a smaller `k` is
-expected to win there in complex128. `k` = 1 merges nothing in these two circuits,
-so it should match unfused. In the QFT most gates are controlled and
-already touch only half the state, so fusion has less to gain. No measured
-results are recorded yet.
+Measured on a Tesla T4 (driver 580.82.07, CUDA 13.0), as speedup over the unfused
+circuit. The full data is in
+[bench/results/t4-fusion.csv](bench/results/t4-fusion.csv).
+
+| Circuit | Precision | Unfused | k=1 | k=2 | k=3 | k=4 | k=5 |
+|---|---|---|---|---|---|---|---|
+| random | complex64 | 6.94 s | 1.01x | 2.57x | 3.45x | **3.97x** | 2.47x |
+| random | complex128 | 13.41 s | 1.00x | 1.40x | **1.42x** | 0.80x | 0.58x |
+| qft | complex64 | 5.43 s | 1.00x | 1.10x | 1.40x | **1.85x** | 1.06x |
+| qft | complex128 | 10.22 s | 1.00x | 0.95x | 0.44x | 0.34x | 0.24x |
+
+Advice for a T4:
+
+- **complex64:** use `k` = 4.
+- **complex128, dense circuits** (like `random`): use `k` = 3. `k` = 2 is almost as
+  fast.
+- **complex128, QFT-like circuits** (mostly controlled gates): do not fuse.
+
+Why the best `k` varies:
+
+- Arithmetic per amplitude doubles with each extra qubit, and a T4 does
+  double-precision math at 1/32 of its single-precision rate.
+- A controlled gate alone already touches only half the state, so the QFT gains
+  less from fusion.
+- `k` = 1 merges nothing in these two circuits, so it matches unfused.
+
+`k` = 5 is slower than `k` = 4 in every case, even in complex64, where it runs fewer
+operations and arithmetic alone predicted it to be the fastest. This slowdown is
+unexplained.
 
 ## Run a circuit
 
