@@ -51,16 +51,24 @@ done
 
 ### Benchmark
 
-Times `apply_1q` and `apply_controlled_1q` at 20, 24 and 28 qubits in both
-precisions, and compares their bandwidth with a simple in-place read/write
-kernel. Use the release build. 28 qubits in complex128 needs about 4.4 GB of
-free GPU memory.
+Times `apply_1q`, `apply_controlled_1q` and `apply_matrix` (1 to 5 qubits) at 20, 24
+and 28 qubits in both precisions, and compares their bandwidth with a simple in-place
+read/write kernel. Use the release build. 28 qubits in complex128 needs about 4.4 GB
+of free GPU memory.
 
 ```sh
 cmake --preset cuda-release
 cmake --build --preset cuda-release
 build/cuda-release/bench/bench_cuda build/cuda-release/bench_cuda.csv
 ```
+
+All three benchmarks also record the GPU's state during each row's timed runs, read
+from NVML every 5 ms: the lowest and median SM clock, the median memory clock, and
+`throttle_reasons`, every `nvmlClocksThrottleReason*` bit that was seen (for example
+0x4 is the power cap, 0x20 and 0x40 are thermal). Compare two rows only if these
+agree. Empty fields mean that NVML gave no data. `bench_cuda --check-sampler` tests
+that the polling does not change the times. The CSV files in `bench/results` were
+recorded before these columns existed.
 
 Reading the results:
 

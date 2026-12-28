@@ -308,10 +308,12 @@ struct Report {
   std::ofstream csv;
   GpuInfo info;
   std::string custatevec_version;
+  const GpuSampler& sampler;
 };
 
 void write_row(Report& report, const char* library, const char* precision, int qubits,
-               const Configuration& config, const Timing& timing, const Difference& difference) {
+               const Configuration& config, const Timing& timing, const Difference& difference,
+               const Telemetry& telemetry) {
   const GpuInfo& info = report.info;
   report.csv << csv_quoted(info.gpu) << ',' << info.driver_version << ','
              << info.cuda_driver_version << ',' << info.cuda_runtime_version << ','
@@ -320,7 +322,9 @@ void write_row(Report& report, const char* library, const char* precision, int q
              << config.gates << ',' << config.circuit.ops.size() << ',' << kTimedRuns << ','
              << timing.median_ms << ',' << timing.min_ms << ',' << timing.max_ms << ','
              << 1 - difference.fidelity << ',' << difference.relative_error << ','
-             << difference.max_amplitude << '\n';
+             << difference.max_amplitude << ',';
+  write_telemetry(report.csv, telemetry);
+  report.csv << '\n';
   if (!report.csv.flush()) throw std::runtime_error("writing the CSV failed");
 }
 
@@ -351,20 +355,29 @@ bool bench_configuration(Report& report, const char* precision, CuStateVec<Real>
   run_ns(run_theirs, 1);
   std::array<double, kTimedRuns> our_ms{};
   std::array<double, kTimedRuns> their_ms{};
+  // Separate windows, so each library's row describes only its own runs.
+  Telemetry our_telemetry;
+  Telemetry their_telemetry;
+  const auto timed_ms = [&](const auto& launch, Telemetry& telemetry) {
+    const GpuSampler::Window window(report.sampler, telemetry);
+    return run_ns(launch, 1) / 1e6;
+  };
   for (std::size_t i = 0; i < our_ms.size(); ++i) {
-    our_ms[i] = run_ns(run_ours, 1) / 1e6;
-    their_ms[i] = run_ns(run_theirs, 1) / 1e6;
+    our_ms[i] = timed_ms(run_ours, our_telemetry);
+    their_ms[i] = timed_ms(run_theirs, their_telemetry);
   }
   const Timing our_timing = summarize(our_ms);
   const Timing their_timing = summarize(their_ms);
 
-  write_row(report, "qcsim", precision, qubits, config, our_timing, difference);
-  write_row(report, "custatevec", precision, qubits, config, their_timing, difference);
-  std::printf("%-8s %-10s %8s %6zu %6zu %11.1f %15.1f %8.2fx %11.2g %11.2g\n", config.name,
+  write_row(report, "qcsim", precision, qubits, config, our_timing, difference, our_telemetry);
+  write_row(report, "custatevec", precision, qubits, config, their_timing, difference,
+            their_telemetry);
+  std::printf("%-8s %-10s %8s %6zu %6zu %11.1f %15.1f %8.2fx %11.2g %11.2g  %s | %s\n", config.name,
               precision, label.c_str(), config.gates, config.circuit.ops.size(),
               our_timing.median_ms, their_timing.median_ms,
               their_timing.median_ms / our_timing.median_ms, 1 - difference.fidelity,
-              difference.max_amplitude);
+              difference.max_amplitude, telemetry_text(our_telemetry).c_str(),
+              telemetry_text(their_telemetry).c_str());
   std::fflush(stdout);
   return true;
 }
@@ -399,9 +412,9 @@ void print_environment(const GpuInfo& info) {
 }
 
 int run_benchmark(const Options& options) {
-  Report report;
-  report.info = query_gpu();
-  report.custatevec_version = custatevec_version();
+  const GpuInfo info = query_gpu();
+  const GpuSampler sampler;
+  Report report{{}, info, custatevec_version(), sampler};
   // Opened before measuring, so a bad path fails at once.
   const std::string path = options.path.empty() ? "bench_custatevec.csv" : options.path;
   report.csv.open(path);
@@ -410,7 +423,8 @@ int run_benchmark(const Options& options) {
              << "gpu,driver_version,cuda_driver_version,cuda_runtime_version,"
                 "cuda_toolkit_version,custatevec_version,library,circuit,precision,qubits,"
                 "max_fused_qubits,gates,operations,timed_runs,median_ms,min_ms,max_ms,"
-                "infidelity,relative_error,max_amplitude_difference\n";
+                "infidelity,relative_error,max_amplitude_difference,"
+             << kTelemetryHeader << '\n';
   if (!report.csv.flush()) throw std::runtime_error("writing the CSV failed");
 
   std::vector<NamedCircuit> circuits;
@@ -427,8 +441,9 @@ int run_benchmark(const Options& options) {
   }
 
   print_environment(report.info);
-  std::printf("%-8s %-10s %8s %6s %6s %11s %15s %9s %11s %11s\n", "circuit", "precision", "k",
-              "gates", "ops", "qcsim ms", "cuStateVec ms", "ratio", "infidelity", "max diff");
+  std::printf("%-8s %-10s %8s %6s %6s %11s %15s %9s %11s %11s  %s\n", "circuit", "precision", "k",
+              "gates", "ops", "qcsim ms", "cuStateVec ms", "ratio", "infidelity", "max diff",
+              "SM MHz min/median, throttle: qcsim | cuStateVec");
   std::fflush(stdout);
 
   bool complete = true;

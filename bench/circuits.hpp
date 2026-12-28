@@ -1,6 +1,6 @@
 #pragma once
 
-// Circuits shared by the whole-circuit benchmarks.
+// Circuits and matrix gates shared by the benchmarks.
 
 #include <cmath>
 #include <cstddef>
@@ -8,6 +8,7 @@
 #include <numbers>
 #include <numeric>
 #include <random>
+#include <string>
 #include <utility>
 #include <vector>
 
@@ -77,6 +78,39 @@ inline qcsim::Circuit qft_circuit(int qubits) {
     c.ops.push_back(qcsim::Gate{low, high, qcsim::gates::X});
   }
   return c;
+}
+
+// A k-qubit unitary without zeros: the tensor product of k copies of one u3.
+// Unitary, so that repeated application keeps the state finite.
+inline std::vector<qcsim::cplx> dense_unitary(int k) {
+  const qcsim::Mat2 u = qcsim::gates::u3(0.7, 1.1, 1.9);
+  const std::size_t dim = std::size_t{1} << k;
+  std::vector<qcsim::cplx> matrix(dim * dim, 1.0);
+  for (std::size_t r = 0; r < dim; ++r)
+    for (std::size_t c = 0; c < dim; ++c)
+      for (int b = 0; b < k; ++b) matrix[r * dim + c] *= u[2 * ((r >> b) & 1) + ((c >> b) & 1)];
+  return matrix;
+}
+
+// Target qubits for a k-qubit gate: the lowest, spread over the state, and the
+// highest. They differ in how the gate's amplitudes fall into cache lines.
+inline std::vector<std::vector<int>> target_sets(int num_qubits, int k) {
+  std::vector<int> low, spread, high;
+  for (int j = 0; j < k; ++j) {
+    low.push_back(j);
+    spread.push_back(k == 1 ? num_qubits / 2 : j * (num_qubits - 1) / (k - 1));
+    high.push_back(num_qubits - k + j);
+  }
+  return {low, spread, high};
+}
+
+inline std::string join_qubits(const std::vector<int>& qubits, char separator) {
+  std::string text;
+  for (const int q : qubits) {
+    if (!text.empty()) text += separator;
+    text += std::to_string(q);
+  }
+  return text;
 }
 
 }  // namespace qcsim::bench
