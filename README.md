@@ -34,6 +34,20 @@ cd tests/py
 uv run pytest -q
 ```
 
+## CUDA backend
+
+Needs an NVIDIA GPU, CUDA 12+, CMake 3.25+ and Ninja.
+
+```sh
+cmake --preset cuda-debug     # or: cuda-release
+cmake --build --preset cuda-debug
+ctest --preset cuda-debug
+cd tests/py
+for b in cpu cuda64 cuda128; do
+  QCSIM_RUN="$PWD/../../build/cuda-debug/tools/qcsim_run" QCSIM_BACKEND=$b uv run pytest -q
+done
+```
+
 ## Run a circuit
 
 ```sh

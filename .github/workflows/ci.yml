@@ -41,3 +41,26 @@ jobs:
         env:
           QCSIM_RUN: ${{ github.workspace }}/build/release/tools/qcsim_run
         run: uv run --locked pytest -q
+
+  cuda-compile:
+    name: CUDA compile only
+    runs-on: ubuntu-latest
+    container: nvidia/cuda:12.4.1-devel-ubuntu22.04
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install dependencies
+        run: |
+          apt-get update
+          apt-get install -y ninja-build python3-pip
+          # Ubuntu 22.04 ships CMake 3.22; the project needs 3.25.
+          pip install 'cmake>=3.25,<4'
+
+      # There is no GPU to detect here, so the architectures are explicit.
+      - name: Configure
+        run: >
+          cmake -S . -B build/cuda-ci -G Ninja -DCMAKE_BUILD_TYPE=Release
+          -DQCSIM_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;89"
+
+      - name: Build
+        run: cmake --build build/cuda-ci

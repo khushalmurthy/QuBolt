@@ -55,9 +55,13 @@ def random_circuit(seed: int) -> tuple[QuantumCircuit, str]:
     return qc, "\n".join(lines) + "\n"
 
 
-def run_qcsim(binary, text: str) -> np.ndarray:
+def run_qcsim(binary, backend: str, text: str) -> np.ndarray:
     proc = subprocess.run(
-        [str(binary)], input=text, capture_output=True, text=True, timeout=60
+        [str(binary), "--backend", backend],
+        input=text,
+        capture_output=True,
+        text=True,
+        timeout=60,
     )
     if proc.returncode != 0:
         pytest.fail(f"qcsim_run exited {proc.returncode}: {proc.stderr.strip()}")
@@ -66,11 +70,28 @@ def run_qcsim(binary, text: str) -> np.ndarray:
 
 
 @pytest.mark.parametrize("seed", range(NUM_CIRCUITS))
-def test_matches_qiskit(qcsim_run, seed):
+def test_matches_qiskit(qcsim_run, backend, norm_tol, seed):
     qc, text = random_circuit(seed)
     expected = Statevector(qc).data
-    got = run_qcsim(qcsim_run, text)
+    got = run_qcsim(qcsim_run, backend, text)
 
     assert got.shape == expected.shape, f"circuit:\n{text}"
-    fidelity = abs(np.vdot(expected, got)) ** 2
-    assert fidelity > 1 - FIDELITY_TOL, f"fidelity={fidelity!r}\ncircuit:\n{text}"
+    norm = np.vdot(got, got).real
+    assert abs(norm - 1) <= norm_tol, f"seed={seed} norm={norm!r}\ncircuit:\n{text}"
+    # Normalised, so fidelity measures direction only; the norm is checked above.
+    fidelity = abs(np.vdot(expected, got)) ** 2 / (np.vdot(expected, expected).real * norm)
+    assert fidelity > 1 - FIDELITY_TOL, (
+        f"seed={seed} fidelity={fidelity!r}\ncircuit:\n{text}"
+    )
+
+
+def test_unknown_backend_is_rejected(qcsim_run):
+    proc = subprocess.run(
+        [str(qcsim_run), "--backend", "bogus"],
+        input="qubits 1\n",
+        capture_output=True,
+        text=True,
+        timeout=60,
+    )
+    assert proc.returncode != 0
+    assert "unknown backend" in proc.stderr

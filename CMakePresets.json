@@ -33,12 +33,26 @@
         "CMAKE_EXE_LINKER_FLAGS": "-fsanitize=address,undefined",
         "CMAKE_SHARED_LINKER_FLAGS": "-fsanitize=address,undefined"
       }
+    },
+    {
+      "name": "cuda-debug",
+      "displayName": "Debug + CUDA (needs a local NVIDIA GPU)",
+      "inherits": "debug",
+      "cacheVariables": { "QCSIM_ENABLE_CUDA": "ON", "CMAKE_CUDA_ARCHITECTURES": "native" }
+    },
+    {
+      "name": "cuda-release",
+      "displayName": "Release + CUDA (needs a local NVIDIA GPU)",
+      "inherits": "release",
+      "cacheVariables": { "QCSIM_ENABLE_CUDA": "ON", "CMAKE_CUDA_ARCHITECTURES": "native" }
     }
   ],
   "buildPresets": [
     { "name": "debug", "configurePreset": "debug" },
     { "name": "release", "configurePreset": "release" },
-    { "name": "asan", "configurePreset": "asan" }
+    { "name": "asan", "configurePreset": "asan" },
+    { "name": "cuda-debug", "configurePreset": "cuda-debug" },
+    { "name": "cuda-release", "configurePreset": "cuda-release" }
   ],
   "testPresets": [
     {
@@ -48,6 +62,8 @@
     },
     { "name": "debug", "inherits": "base", "configurePreset": "debug" },
     { "name": "release", "inherits": "base", "configurePreset": "release" },
-    { "name": "asan", "inherits": "base", "configurePreset": "asan" }
+    { "name": "asan", "inherits": "base", "configurePreset": "asan" },
+    { "name": "cuda-debug", "inherits": "base", "configurePreset": "cuda-debug" },
+    { "name": "cuda-release", "inherits": "base", "configurePreset": "cuda-release" }
   ]
 }

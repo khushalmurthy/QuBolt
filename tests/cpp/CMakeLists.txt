@@ -23,7 +23,15 @@ endif()
 
 include(GoogleTest)
 
-add_executable(qcsim_tests test_statevector.cpp)
+add_executable(qcsim_tests test_statevector.cpp test_index.cpp)
 target_link_libraries(qcsim_tests PRIVATE qcsim::qcsim GTest::gtest_main)
 
 gtest_discover_tests(qcsim_tests)
+
+if(QCSIM_ENABLE_CUDA)
+  add_executable(qcsim_cuda_tests test_cuda.cpp)
+  target_link_libraries(qcsim_cuda_tests PRIVATE qcsim::qcsim GTest::gtest_main)
+  # PRE_TEST lists the tests when ctest runs, not at build time, so the build
+  # does not execute a CUDA binary on a machine without a GPU.
+  gtest_discover_tests(qcsim_cuda_tests DISCOVERY_MODE PRE_TEST)
+endif()

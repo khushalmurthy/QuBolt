@@ -1,22 +1,16 @@
 #include "qcsim/statevector.hpp"
 
-#include <algorithm>
-#include <cmath>
 #include <cstddef>
 #include <limits>
-#include <random>
 #include <stdexcept>
 #include <string>
+
+#include "qcsim/detail/checks.hpp"
+#include "qcsim/detail/sampling.hpp"
 
 namespace qcsim {
 
 namespace {
-
-void check_qubit(int qubit, int num_qubits) {
-  if (qubit < 0 || qubit >= num_qubits)
-    throw std::invalid_argument("qubit " + std::to_string(qubit) + " out of range for " +
-                                std::to_string(num_qubits) + "-qubit state");
-}
 
 // Applies `u` to the amplitude pair (amps[i0], amps[i1]) in place. Both outputs
 // depend on both inputs, so the old values are saved before writing.
@@ -45,7 +39,7 @@ int StateVector::num_qubits() const { return num_qubits_; }
 const std::vector<std::complex<double>>& StateVector::amplitudes() const { return amps_; }
 
 void StateVector::apply_1q(int k, const Mat2& u) {
-  check_qubit(k, num_qubits_);
+  detail::check_qubit(k, num_qubits_);
   const std::size_t stride = std::size_t{1} << k;
   // Indices with bit k clear form runs of length `stride`, one run per block of
   // 2 * stride. Each such i0 pairs with i0 + stride (bit k set), so every pair
@@ -56,8 +50,8 @@ void StateVector::apply_1q(int k, const Mat2& u) {
 }
 
 void StateVector::apply_controlled_1q(int control, int target, const Mat2& u) {
-  check_qubit(control, num_qubits_);
-  check_qubit(target, num_qubits_);
+  detail::check_qubit(control, num_qubits_);
+  detail::check_qubit(target, num_qubits_);
   if (control == target) throw std::invalid_argument("control and target must differ");
   const std::size_t control_bit = std::size_t{1} << control;
   const std::size_t stride = std::size_t{1} << target;
@@ -75,35 +69,8 @@ std::vector<double> StateVector::probabilities() const {
 }
 
 std::vector<std::uint64_t> StateVector::sample(int shots, std::uint64_t seed) const {
-  if (shots < 0) throw std::invalid_argument("shots must be non-negative");
-  std::vector<std::uint64_t> result;
-  if (shots == 0) return result;
-
-  // Inverse-CDF sampling: draw r in [0, total) and take the first index whose
-  // cumulative probability exceeds r. A zero-probability state does not raise
-  // the running sum, so it can never be the first to exceed r.
-  std::vector<double> cdf = probabilities();
-  for (std::size_t i = 1; i < cdf.size(); ++i) cdf[i] += cdf[i - 1];
-
-  // Scaling r by the actual total absorbs rounding drift away from 1.
-  const double total = cdf.back();
-  if (!(total > 0.0) || !std::isfinite(total))
-    throw std::runtime_error("cannot sample: total probability is zero or not finite");
-
-  // r * total can still round up to total. `last` is the final index that raised
-  // the sum, so capping the search there keeps the result valid.
-  const auto last = std::lower_bound(cdf.begin(), cdf.end(), total);
-
-  // The standard fixes mt19937_64's output but not the distributions', so the
-  // conversion to [0, 1) is done by hand (top 53 bits) to be portable.
-  std::mt19937_64 rng(seed);
-  result.reserve(static_cast<std::size_t>(shots));
-  for (int shot = 0; shot < shots; ++shot) {
-    const double r = static_cast<double>(rng() >> 11) * 0x1.0p-53 * total;
-    const auto it = std::upper_bound(cdf.begin(), last, r);
-    result.push_back(static_cast<std::uint64_t>(it - cdf.begin()));
-  }
-  return result;
+  if (!detail::check_shots(shots)) return {};
+  return detail::sample_from_probabilities(probabilities(), shots, seed);
 }
 
 }  // namespace qcsim
