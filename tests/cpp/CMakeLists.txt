@@ -23,10 +23,14 @@ endif()
 
 include(GoogleTest)
 
-add_executable(qcsim_tests test_statevector.cpp test_index.cpp)
+add_executable(qcsim_tests test_statevector.cpp test_index.cpp test_fusion.cpp)
 target_link_libraries(qcsim_tests PRIVATE qcsim::qcsim GTest::gtest_main)
 
 gtest_discover_tests(qcsim_tests)
+
+# Driver for the fusion differential test in tests/py (qcsim_run cannot fuse).
+add_executable(qcsim_fuse_run fuse_run.cpp)
+target_link_libraries(qcsim_fuse_run PRIVATE qcsim::qcsim)
 
 if(QCSIM_ENABLE_CUDA)
   add_executable(qcsim_cuda_tests test_cuda.cpp)
