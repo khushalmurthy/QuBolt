@@ -9,7 +9,7 @@ See [DESIGN.md](DESIGN.md) for conventions (qubit ordering, matrix layout).
 - CMake 3.25+ and Ninja
 - A C++20 compiler (Clang 15+ or GCC 12+)
 - Optional: OpenMP (on macOS: `brew install libomp`)
-- Optional: CUDA toolkit, with `-DQCSIM_ENABLE_CUDA=ON`
+- Optional: CUDA toolkit 12.1+, with `-DQCSIM_ENABLE_CUDA=ON`
 - For the Python differential tests: [uv](https://docs.astral.sh/uv/)
 
 ## Build
@@ -36,7 +36,7 @@ uv run pytest -q
 
 ## CUDA backend
 
-Needs an NVIDIA GPU, CUDA 12+, CMake 3.25+ and Ninja.
+Needs an NVIDIA GPU (Volta or newer), driver R530 or newer, CUDA 12.1+, CMake 3.25+ and Ninja.
 
 ```sh
 cmake --preset cuda-debug     # or: cuda-release
@@ -76,6 +76,49 @@ That is L2 cache bandwidth, not memory bandwidth: they touch only 4 MiB, the siz
 of the T4's L2, while the reference touches the full 8 MiB state. With control
 qubit 0 or 1 the same 4 MiB is spread over all the state's cache lines, so those
 rows stay near 50%.
+
+### Gate fusion benchmark
+
+`qcsim::fuse(circuit, k)` multiplies neighboring gates into matrices on up to `k`
+qubits, so the state is read and written fewer times. `bench_fusion` times two
+28-qubit circuits, unfused and with `k` = 1 to 5, in both precisions:
+
+- `random`: 10 layers of a random `u3` on every qubit, then CX on random pairs.
+- `qft`: the quantum Fourier transform with its final swaps.
+
+```sh
+build/cuda-release/bench/bench_fusion build/cuda-release/bench_fusion.csv
+```
+
+Measured on a Tesla T4 (driver 580.82.07, CUDA 13.0), as speedup over the unfused
+circuit. The full data is in
+[bench/results/t4-fusion.csv](bench/results/t4-fusion.csv).
+
+| Circuit | Precision | Unfused | k=1 | k=2 | k=3 | k=4 | k=5 |
+|---|---|---|---|---|---|---|---|
+| random | complex64 | 6.94 s | 1.01x | 2.57x | 3.45x | **3.97x** | 2.47x |
+| random | complex128 | 13.41 s | 1.00x | 1.40x | **1.42x** | 0.80x | 0.58x |
+| qft | complex64 | 5.43 s | 1.00x | 1.10x | 1.40x | **1.85x** | 1.06x |
+| qft | complex128 | 10.22 s | 1.00x | 0.95x | 0.44x | 0.34x | 0.24x |
+
+Advice for a T4:
+
+- **complex64:** use `k` = 4.
+- **complex128, dense circuits** (like `random`): use `k` = 3. `k` = 2 is almost as
+  fast.
+- **complex128, QFT-like circuits** (mostly controlled gates): do not fuse.
+
+Why the best `k` varies:
+
+- Arithmetic per amplitude doubles with each extra qubit, and a T4 does
+  double-precision math at 1/32 of its single-precision rate.
+- A controlled gate alone already touches only half the state, so the QFT gains
+  less from fusion.
+- `k` = 1 merges nothing in these two circuits, so it matches unfused.
+
+`k` = 5 is slower than `k` = 4 in every case, even in complex64, where it runs fewer
+operations and arithmetic alone predicted it to be the fastest. This slowdown is
+unexplained.
 
 ## Run a circuit
 

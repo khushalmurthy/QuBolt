@@ -18,85 +18,31 @@
 
 #include <gtest/gtest.h>
 
+#include "circuits.hpp"
+#include "qcsim/circuit.hpp"
 #include "qcsim/cuda/statevector.hpp"
 #include "qcsim/gates.hpp"
+#include "qcsim/passes/fusion.hpp"
 #include "qcsim/statevector.hpp"
 
 namespace {
 
 namespace g = qcsim::gates;
-
-// One gate, with a printable form so a failure shows the circuit.
-struct Op {
-  int control;  // -1 for an uncontrolled gate
-  int target;
-  qcsim::Mat2 u;
-  std::string label;
-};
-
-using Circuit = std::vector<Op>;
-
-std::string describe(const Circuit& circuit) {
-  std::ostringstream out;
-  for (const Op& op : circuit) {
-    out << "  " << op.label;
-    if (op.control >= 0) out << " control=" << op.control;
-    out << " target=" << op.target << '\n';
-  }
-  return out.str();
-}
-
-Op random_u3(std::mt19937_64& rng, int control, int target) {
-  std::uniform_real_distribution<double> angle(-std::numbers::pi, std::numbers::pi);
-  const double theta = angle(rng);
-  const double phi = angle(rng);
-  const double lambda = angle(rng);
-  std::ostringstream label;
-  label.precision(17);
-  label << "u3(" << theta << ", " << phi << ", " << lambda << ")";
-  return {control, target, g::u3(theta, phi, lambda), label.str()};
-}
-
-// An entangled state with complex, unequal amplitudes: a rotation on every
-// qubit, a chain of controlled rotations up and back down, then rotations again.
-Circuit entangled_circuit(int n, std::mt19937_64& rng) {
-  Circuit c;
-  for (int q = 0; q < n; ++q) c.push_back(random_u3(rng, -1, q));
-  for (int q = 0; q + 1 < n; ++q) c.push_back(random_u3(rng, q, q + 1));
-  for (int q = n - 1; q > 0; --q) c.push_back(random_u3(rng, q, q - 1));
-  for (int q = 0; q < n; ++q) c.push_back(random_u3(rng, -1, q));
-  return c;
-}
-
-Circuit random_circuit(int n, int depth, std::mt19937_64& rng) {
-  const std::vector<std::pair<const char*, qcsim::Mat2>> fixed = {
-      {"h", g::H},     {"x", g::X}, {"y", g::Y},     {"z", g::Z},
-      {"s", g::S},     {"sdg", g::Sdg}, {"t", g::T}, {"tdg", g::Tdg}};
-  std::uniform_int_distribution<int> qubit(0, n - 1);
-  std::uniform_int_distribution<std::size_t> which(0, fixed.size() - 1);
-  std::uniform_int_distribution<int> kind(0, n >= 2 ? 3 : 1);
-
-  Circuit c;
-  for (int step = 0; step < depth; ++step) {
-    const int k = kind(rng);
-    const int target = qubit(rng);
-    int control = -1;
-    if (k >= 2) {
-      control = qubit(rng);
-      if (control == target) control = (target + 1) % n;
-    }
-    if (k % 2 == 0) {
-      const auto& gate = fixed[which(rng)];
-      c.push_back({control, target, gate.second, gate.first});
-    } else {
-      c.push_back(random_u3(rng, control, target));
-    }
-  }
-  return c;
-}
+using qcsim_test::Circuit;
+using qcsim_test::describe;
+using qcsim_test::describe_qubits;
+using qcsim_test::entangled_circuit;
+using qcsim_test::mixed_circuit;
+using qcsim_test::Op;
+using qcsim_test::qubit_choices;
+using qcsim_test::random_circuit;
+using qcsim_test::random_u3;
+using qcsim_test::random_unitary;
+using qcsim_test::to_ir;
+using qcsim_test::vectors_match;
 
 template <class State>
-void run(State& sv, const Circuit& circuit) {
+void run_ops(State& sv, const Circuit& circuit) {
   for (const Op& op : circuit) {
     if (op.control < 0)
       sv.apply_1q(op.target, op.u);
@@ -110,23 +56,10 @@ constexpr double tolerance() {
   return std::is_same_v<Real, float> ? 1e-5 : 1e-12;
 }
 
-// Elementwise, so a global phase fails too. Reports only the first bad index, to
-// keep large states from printing millions of failures. NaN counts as bad.
 template <class Real>
 ::testing::AssertionResult amplitudes_match(const qcsim::cuda::StateVector<Real>& got_sv,
                                             const qcsim::StateVector& want_sv) {
-  const auto got = got_sv.amplitudes();
-  const auto& want = want_sv.amplitudes();
-  if (got.size() != want.size())
-    return ::testing::AssertionFailure() << "size " << got.size() << " vs " << want.size();
-  for (std::size_t i = 0; i < want.size(); ++i) {
-    const std::complex<double> a(got[i].real(), got[i].imag());
-    if (!(std::abs(a - want[i]) <= tolerance<Real>()))
-      return ::testing::AssertionFailure()
-             << "first mismatch at index " << i << ": cuda " << a << ", cpu " << want[i]
-             << ", difference " << std::abs(a - want[i]);
-  }
-  return ::testing::AssertionSuccess();
+  return vectors_match(got_sv.amplitudes(), want_sv.amplitudes(), tolerance<Real>());
 }
 
 ::testing::AssertionResult probabilities_match(const std::vector<double>& got,
@@ -207,8 +140,8 @@ TYPED_TEST(CudaStateVectorTest, EveryTargetOnEntangledState) {
 
       qcsim::cuda::StateVector<TypeParam> got(n);
       qcsim::StateVector want(n);
-      run(got, circuit);
-      run(want, circuit);
+      run_ops(got, circuit);
+      run_ops(want, circuit);
       ASSERT_TRUE(amplitudes_match(got, want))
           << "seed " << seed << ", n " << n << "\n" << describe(circuit);
     }
@@ -229,8 +162,8 @@ TYPED_TEST(CudaStateVectorTest, EveryControlTargetPairOnEntangledState) {
 
         qcsim::cuda::StateVector<TypeParam> got(n);
         qcsim::StateVector want(n);
-        run(got, circuit);
-        run(want, circuit);
+        run_ops(got, circuit);
+        run_ops(want, circuit);
         ASSERT_TRUE(amplitudes_match(got, want))
             << "seed " << seed << ", n " << n << "\n" << describe(circuit);
       }
@@ -246,8 +179,8 @@ TYPED_TEST(CudaStateVectorTest, RandomCircuits) {
 
     qcsim::cuda::StateVector<TypeParam> got(n);
     qcsim::StateVector want(n);
-    run(got, circuit);
-    run(want, circuit);
+    run_ops(got, circuit);
+    run_ops(want, circuit);
     ASSERT_TRUE(amplitudes_match(got, want))
         << "seed " << seed << ", n " << n << "\n" << describe(circuit);
     ASSERT_TRUE(
@@ -284,8 +217,8 @@ TYPED_TEST(CudaStateVectorTest, TwentyThreeQubitsWrapGridAndCrossProbabilityChun
 
   qcsim::cuda::StateVector<TypeParam> got(n);
   qcsim::StateVector want(n);
-  run(got, circuit);
-  run(want, circuit);
+  run_ops(got, circuit);
+  run_ops(want, circuit);
   ASSERT_TRUE(amplitudes_match(got, want));
 
   const std::vector<double> want_probs = want.probabilities();
@@ -359,7 +292,7 @@ TYPED_TEST(CudaStateVectorTest, NormAfterDeepCircuit) {
     std::mt19937_64 rng(seed);
     const Circuit circuit = random_circuit(n, 200, rng);
     qcsim::cuda::StateVector<TypeParam> sv(n);
-    run(sv, circuit);
+    run_ops(sv, circuit);
     EXPECT_NEAR(sum(sv.probabilities()), 1.0, 1e-5) << "seed " << seed << "\n" << describe(circuit);
   }
 }
@@ -439,6 +372,178 @@ TYPED_TEST(CudaStateVectorTest, InvalidGateQubits) {
   }
 }
 
+TYPED_TEST(CudaStateVectorTest, ApplyMatrixMatchesCpu) {
+  for (int k = 1; k <= 5; ++k) {
+    for (const int n : {k, k + 1, 9, 12}) {
+      const std::uint64_t seed =
+          7000 + 100 * static_cast<std::uint64_t>(k) + static_cast<std::uint64_t>(n);
+      std::mt19937_64 rng(seed);
+      const Circuit prep = entangled_circuit(n, rng);
+      for (const std::vector<int>& qubits : qubit_choices(n, k, rng)) {
+        const std::vector<qcsim::cplx> matrix = random_unitary(k, rng);
+        qcsim::cuda::StateVector<TypeParam> got(n);
+        qcsim::StateVector want(n);
+        run_ops(got, prep);
+        run_ops(want, prep);
+        got.apply_matrix(qubits, matrix);
+        want.apply_matrix(qubits, matrix);
+        ASSERT_TRUE(amplitudes_match(got, want))
+            << "seed " << seed << ", n " << n << ", " << describe_qubits(qubits) << "\n"
+            << describe(prep);
+      }
+    }
+  }
+}
+
+TYPED_TEST(CudaStateVectorTest, FusedMatchesUnfusedAndCpu) {
+  for (std::uint64_t seed = 0; seed < 100; ++seed) {
+    std::mt19937_64 rng(seed);
+    const int n = 1 + static_cast<int>(seed % 10);
+    std::string description;
+    const qcsim::Circuit circuit = mixed_circuit(n, 60, rng, description);
+
+    qcsim::StateVector cpu(n);
+    qcsim::run(cpu, circuit);
+    qcsim::cuda::StateVector<TypeParam> unfused(n);
+    qcsim::run(unfused, circuit);
+    ASSERT_TRUE(amplitudes_match(unfused, cpu))
+        << "unfused, seed " << seed << ", n " << n << "\n" << description;
+
+    for (int k = 1; k <= 5; ++k) {
+      qcsim::cuda::StateVector<TypeParam> fused(n);
+      qcsim::run(fused, qcsim::fuse(circuit, k));
+      ASSERT_TRUE(amplitudes_match(fused, cpu))
+          << "vs cpu, seed " << seed << ", n " << n << ", max_qubits " << k << "\n"
+          << description;
+      ASSERT_TRUE(
+          vectors_match(fused.amplitudes(), unfused.amplitudes(), tolerance<TypeParam>()))
+          << "vs unfused gpu, seed " << seed << ", n " << n << ", max_qubits " << k << "\n"
+          << description;
+    }
+  }
+}
+
+// At n = 26 every k has at least 2^21 work items (2^(26-k)), more than the 2^20
+// one launch covers, so each apply_matrix grid-stride loop wraps. There is no CPU
+// run (too slow): the reference is the same gates run unfused on the GPU.
+//
+// Tolerance. The state is prepared with every |amplitude| = 2^-13 (about
+// 1.2e-4), so an absolute 1e-5 would hide an error of 8% of an amplitude. The
+// bound is instead relative to that magnitude: 1e-4 of it for float (rounding of
+// these few gates is a few 1e-6 of it at most) and 1e-10 for double. A skipped
+// work item leaves 2^k amplitudes without the gate, wrong by the order of 2^-13.
+//
+// Memory: one device state at a time and two host copies (1 GiB each in double).
+TYPED_TEST(CudaStateVectorTest, TwentySixQubitFusedMatchesUnfused) {
+  constexpr int n = 26;
+  constexpr std::uint64_t kSeed = 262626;
+  const double rms = std::ldexp(1.0, -n / 2);
+  const double tol = (std::is_same_v<TypeParam, float> ? 1e-4 : 1e-10) * rms;
+
+  const std::vector<std::vector<int>> cases = {
+      {0}, {25}, {0, 25}, {0, 12, 25}, {0, 1, 24, 25}, {0, 7, 13, 19, 25}};
+  std::mt19937_64 rng(kSeed);
+  std::uniform_real_distribution<double> angle(-std::numbers::pi, std::numbers::pi);
+
+  for (const std::vector<int>& qubits : cases) {
+    const int k = static_cast<int>(qubits.size());
+
+    // u3(pi/2) on every qubit, then controlled phases: all magnitudes stay equal.
+    Circuit prep;
+    for (int q = 0; q < n; ++q) {
+      const double phi = angle(rng);
+      const double lambda = angle(rng);
+      std::ostringstream label;
+      label.precision(17);
+      label << "u3(pi/2, " << phi << ", " << lambda << ")";
+      prep.push_back({-1, q, g::u3(std::numbers::pi / 2, phi, lambda), label.str()});
+    }
+    for (const auto& [control, target] : {std::pair{3, 0}, std::pair{25, 5}, std::pair{7, 19}}) {
+      const double lambda = angle(rng);
+      std::ostringstream label;
+      label.precision(17);
+      label << "u3(0, 0, " << lambda << ")";
+      prep.push_back({control, target, g::u3(0.0, 0.0, lambda), label.str()});
+    }
+
+    // Gates on `qubits` only, so they fuse into one gate of exactly k qubits.
+    Circuit block;
+    for (const int q : qubits) block.push_back(random_u3(rng, -1, q));
+    for (std::size_t j = 0; j + 1 < qubits.size(); ++j) {
+      block.push_back(random_u3(rng, qubits[j], qubits[j + 1]));
+      block.push_back(random_u3(rng, qubits[j + 1], qubits[j]));
+    }
+    block.push_back(random_u3(rng, -1, qubits.front()));
+
+    SCOPED_TRACE(::testing::Message() << "seed " << kSeed << ", " << describe_qubits(qubits)
+                                      << "\nprep:\n" << describe(prep) << "block:\n"
+                                      << describe(block));
+    const qcsim::Circuit fused = qcsim::fuse(to_ir(n, block), k);
+    ASSERT_EQ(fused.ops.size(), 1u);
+    if (k > 1) {
+      const auto* gate = std::get_if<qcsim::MatrixGate>(&fused.ops.front());
+      ASSERT_NE(gate, nullptr);
+      ASSERT_EQ(gate->qubits.size(), qubits.size());
+    }
+
+    std::vector<std::complex<TypeParam>> want;
+    {
+      qcsim::cuda::StateVector<TypeParam> sv(n);
+      run_ops(sv, prep);
+      run_ops(sv, block);
+      want = sv.amplitudes();
+    }
+    std::vector<std::complex<TypeParam>> got;
+    {
+      qcsim::cuda::StateVector<TypeParam> sv(n);
+      run_ops(sv, prep);
+      if (k == 1) {
+        // fuse() emits a Gate for one qubit, so call apply_matrix directly.
+        const auto& u = std::get<qcsim::Gate>(fused.ops.front()).u;
+        sv.apply_matrix(qubits, {u.begin(), u.end()});
+      } else {
+        qcsim::run(sv, fused);
+      }
+      got = sv.amplitudes();
+    }
+
+    // No amplitude may be so small that the comparison says nothing about it.
+    double smallest = 1.0;
+    for (const auto& a : want)
+      smallest = std::min(smallest, static_cast<double>(std::abs(a)));
+    ASSERT_GT(smallest, 10.0 * tol);
+    ASSERT_TRUE(vectors_match(got, want, tol));
+  }
+}
+
+TYPED_TEST(CudaStateVectorTest, ApplyMatrixInvalidArguments) {
+  constexpr int n = 7;
+  constexpr std::uint64_t kSeed = 77;
+  std::mt19937_64 rng(kSeed);
+  const Circuit prep = entangled_circuit(n, rng);
+  qcsim::cuda::StateVector<TypeParam> sv(n);
+  run_ops(sv, prep);
+  const auto before = sv.amplitudes();
+  SCOPED_TRACE(::testing::Message() << "seed " << kSeed);
+
+  const auto rejects = [&sv](const std::vector<int>& qubits, std::size_t size) {
+    EXPECT_THROW(sv.apply_matrix(qubits, std::vector<qcsim::cplx>(size, 1.0)),
+                 std::invalid_argument)
+        << describe_qubits(qubits) << ", matrix size " << size;
+  };
+  rejects({}, 1);
+  rejects({0, 1, 2, 3, 4, 5}, 4096);
+  rejects({0, 0}, 16);
+  rejects({2, 4, 2}, 64);
+  rejects({-1}, 4);
+  rejects({n}, 4);
+  rejects({0, n}, 16);
+  for (const std::size_t size : {std::size_t{0}, std::size_t{4}, std::size_t{15}, std::size_t{17},
+                                 std::size_t{64}})
+    rejects({0, 1}, size);
+  EXPECT_TRUE(vectors_match(sv.amplitudes(), before, 0.0));
+}
+
 TYPED_TEST(CudaStateVectorTest, MoveTransfersStateAndSourceThrows) {
   using Sv = qcsim::cuda::StateVector<TypeParam>;
   static_assert(!std::is_copy_constructible_v<Sv> && !std::is_copy_assignable_v<Sv>);
@@ -449,18 +554,19 @@ TYPED_TEST(CudaStateVectorTest, MoveTransfersStateAndSourceThrows) {
   const Circuit circuit = entangled_circuit(4, rng);
   SCOPED_TRACE(::testing::Message() << "seed " << kSeed << "\n" << describe(circuit));
   qcsim::StateVector want(4);
-  run(want, circuit);
+  run_ops(want, circuit);
 
   const auto expect_moved_from = [](Sv& sv) {
     EXPECT_THROW(sv.amplitudes(), qcsim::cuda::Error);
     EXPECT_THROW(sv.apply_1q(0, g::X), qcsim::cuda::Error);
     EXPECT_THROW(sv.apply_controlled_1q(0, 1, g::X), qcsim::cuda::Error);
+    EXPECT_THROW(sv.apply_matrix({0}, {1.0, 0.0, 0.0, 1.0}), qcsim::cuda::Error);
     EXPECT_THROW(sv.probabilities(), qcsim::cuda::Error);
     EXPECT_THROW(sv.sample(1, 7), qcsim::cuda::Error);
   };
 
   Sv source(4);
-  run(source, circuit);
+  run_ops(source, circuit);
   Sv constructed(std::move(source));
   expect_moved_from(source);
   EXPECT_EQ(constructed.num_qubits(), 4);

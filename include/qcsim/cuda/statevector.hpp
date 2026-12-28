@@ -56,6 +56,10 @@ class StateVector {
   /// Applies `u` to `target` on the subspace where `control` is |1>.
   void apply_controlled_1q(int control, int target, const Mat2& u);
 
+  /// Applies the 2^k x 2^k row-major unitary `matrix` to k = 1..5 distinct
+  /// qubits, in any order. qubits[j] is bit j of the matrix index.
+  void apply_matrix(const std::vector<int>& qubits, const std::vector<cplx>& matrix);
+
   /// Returns |amplitude|^2 for every basis state, computed in double.
   std::vector<double> probabilities() const;
 

@@ -62,6 +62,30 @@ void StateVector::apply_controlled_1q(int control, int target, const Mat2& u) {
       if (i0 & control_bit) apply_to_pair(amps_, i0, i0 + stride, u);
 }
 
+void StateVector::apply_matrix(const std::vector<int>& qubits, const std::vector<cplx>& matrix) {
+  detail::check_matrix(qubits, matrix.size(), num_qubits_);
+  const std::size_t dim = std::size_t{1} << qubits.size();
+  // offsets[j] sets the state bit qubits[b] for every bit b set in j.
+  std::vector<std::size_t> offsets(dim, 0);
+  for (std::size_t j = 0; j < dim; ++j)
+    for (std::size_t b = 0; b < qubits.size(); ++b)
+      if (j & (std::size_t{1} << b)) offsets[j] |= std::size_t{1} << qubits[b];
+  const std::size_t mask = offsets[dim - 1];  // all target bits
+
+  // Each index with the target bits clear is the base of an independent group of
+  // 2^k amplitudes. All are read before any is written.
+  std::vector<cplx> in(dim);
+  for (std::size_t base = 0; base < amps_.size(); ++base) {
+    if (base & mask) continue;
+    for (std::size_t j = 0; j < dim; ++j) in[j] = amps_[base | offsets[j]];
+    for (std::size_t r = 0; r < dim; ++r) {
+      cplx sum = 0.0;
+      for (std::size_t c = 0; c < dim; ++c) sum += matrix[r * dim + c] * in[c];
+      amps_[base | offsets[r]] = sum;
+    }
+  }
+}
+
 std::vector<double> StateVector::probabilities() const {
   std::vector<double> probs(amps_.size());
   for (std::size_t i = 0; i < amps_.size(); ++i) probs[i] = std::norm(amps_[i]);
