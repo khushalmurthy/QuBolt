@@ -81,6 +81,8 @@ than no fusion. `bench_fusion` measures this.
 - `src/cuda/` CUDA backend (`qcsim::cuda::StateVector<float|double>`), built only
   with `QCSIM_ENABLE_CUDA=ON`. `sample` copies the probabilities to the host, so
   it needs 8 * 2^n bytes of host RAM.
-- `bench/` CUDA gate and fusion benchmarks, built only with `QCSIM_ENABLE_CUDA=ON`
+- `bench/` CUDA gate and fusion benchmarks, built only with `QCSIM_ENABLE_CUDA=ON`.
+  `bench_custatevec` compares with cuStateVec and also needs
+  `QCSIM_ENABLE_CUSTATEVEC=ON`. The library itself never links cuStateVec.
 - `tests/cpp/` GoogleTest suite
 - `tests/py/` differential tests against Qiskit

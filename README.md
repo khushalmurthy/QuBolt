@@ -10,6 +10,7 @@ See [DESIGN.md](DESIGN.md) for conventions (qubit ordering, matrix layout).
 - A C++20 compiler (Clang 15+ or GCC 12+)
 - Optional: OpenMP (on macOS: `brew install libomp`)
 - Optional: CUDA toolkit 12.1+, with `-DQCSIM_ENABLE_CUDA=ON`
+- Optional: NVIDIA cuStateVec, only for the [comparison benchmark](#custatevec-comparison)
 - For the Python differential tests: [uv](https://docs.astral.sh/uv/)
 
 ## Build
@@ -119,6 +120,39 @@ Why the best `k` varies:
 `k` = 5 is slower than `k` = 4 in every case, even in complex64, where it runs fewer
 operations and arithmetic alone predicted it to be the fastest. This slowdown is
 unexplained.
+
+### cuStateVec comparison
+
+`bench_custatevec` times the two circuits above on qcsim and on
+[NVIDIA cuStateVec](https://docs.nvidia.com/cuda/cuquantum/latest/custatevec/index.html),
+unfused and fused with `k` = 2 to 5. cuStateVec is optional: only this benchmark
+uses it, and only with `QCSIM_ENABLE_CUSTATEVEC=ON`. The package must match the
+major version of your CUDA toolkit: `custatevec-cu12` or `custatevec-cu13`.
+
+```sh
+pip install custatevec-cu13==1.16.0
+site="$(pip show custatevec-cu13 | sed -n 's/^Location: //p')"
+cmake --preset cuda-release -DQCSIM_ENABLE_CUSTATEVEC=ON -DCUQUANTUM_ROOT="$site/cuquantum"
+cmake --build --preset cuda-release
+build/cuda-release/bench/bench_custatevec --self-test --qubits 20
+build/cuda-release/bench/bench_custatevec build/cuda-release/bench_custatevec.csv
+```
+
+How the comparison is kept fair:
+
+- Both libraries run the same gates or the same fused matrices, in the same
+  precision. Timed runs alternate between them.
+- Before timing, both must produce the same state (fidelity > 1 - 1e-10).
+  `--self-test` proves that this check works: it swaps control and target in
+  cuStateVec's gates and exits 0 only if the check catches it.
+- cuStateVec is called only through `custatevecApplyMatrix`. Its own gate fusion and
+  its calls for diagonal and permutation gates are not used, so this compares gate
+  kernels, not the best time cuStateVec can reach.
+
+To split a long run, use `--circuit random|qft` and `--precision complex64|complex128`.
+Rows are saved as they are measured. An existing output file is overwritten, so give
+each part its own file. 28 qubits in complex128 needs about 8.5 GB of free GPU memory
+for the two states, plus cuStateVec's workspace, and 4.3 GB of host RAM.
 
 ## Run a circuit
 

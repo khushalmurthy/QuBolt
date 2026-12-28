@@ -64,3 +64,20 @@ jobs:
 
       - name: Build
         run: cmake --build build/cuda-ci
+
+      # A second build with the cuStateVec benchmark: compile and link only. The
+      # wheel is manylinux_2_28, which Ubuntu 22.04's pip accepts (needs 20.3).
+      - name: Install cuStateVec
+        run: pip install custatevec-cu12==1.16.0
+
+      # The wheel has no Python module to import, so ask pip where it went.
+      - name: Configure with cuStateVec
+        run: |
+          site="$(pip show custatevec-cu12 | sed -n 's/^Location: //p')"
+          cmake -S . -B build/cuda-custatevec-ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
+            -DQCSIM_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;89" \
+            -DQCSIM_BUILD_TESTS=OFF -DQCSIM_BUILD_TOOLS=OFF \
+            -DQCSIM_ENABLE_CUSTATEVEC=ON -DCUQUANTUM_ROOT="$site/cuquantum"
+
+      - name: Build the cuStateVec benchmark
+        run: cmake --build build/cuda-custatevec-ci --target bench_custatevec
