@@ -101,9 +101,9 @@ for r in read("variants.csv"):
 if groups:
     print("\nVariants: speedup over the library kernel on low/spread/high qubits (above 1 is "
           "faster).\nspread = worst (max - min) / median. 'copy' should be close to 1.00.")
-    print("%-10s %1s %-15s %17s %7s %14s %9s %9s %8s" % (
+    print("%-10s %1s %-15s %17s %7s %14s %9s %9s %8s %7s" % (
         "precision", "k", "variant", "speedup", "spread", "SM MHz", "throttle", "ops/entry",
-        "code KiB"))
+        "code KiB", "LDL+STL"))
 sets = ("low", "spread", "high")
 for key, by_set in groups.items():
     rows = [by_set[s] for s in sets if s in by_set]
@@ -114,9 +114,10 @@ for key, by_set in groups.items():
         reasons |= int(r["throttle_reasons"] or "0x0", 16)
     known = any(r["throttle_reasons"] for r in rows)
     s = sass.get(key, {})
-    print("%-10s %1s %-15s %17s %6.1f%% %14s %9s %9s %8s" % (
+    print("%-10s %1s %-15s %17s %6.1f%% %14s %9s %9s %8s %7s" % (
         *key, "/".join("%.2f" % float(r["speedup_vs_library"]) for r in rows), 100 * spread, clocks,
-        hex(reasons) if known else "-", s.get("ops_per_entry", "-"), s.get("code_kib", "-")))
+        hex(reasons) if known else "-", s.get("ops_per_entry", "-"), s.get("code_kib", "-"),
+        s.get("local_memory", "-")))
 
 baseline = [r for r in read("baseline.csv") if r["operation"] == "apply_matrix"
             and r["qubits"] == "28"]
@@ -172,7 +173,7 @@ full_run() {
     *) echo "warning: not a T4, so the results do not compare with bench/results" ;;
   esac
 
-  printf '\n=== build ===\n'
+  printf '\n=== build (a few minutes, output in build.log) ===\n'
   if ! build_benchmarks; then
     tail -n 40 "$out/build.log"
     echo "error: the build failed" >&2
@@ -180,7 +181,13 @@ full_run() {
   fi
   echo "ok"
   # The toolkit's libnvidia-ml is a stub, so this must show the driver's library.
-  ldd "$build/bench/bench_cuda" | grep nvidia-ml || true
+  local nvml
+  nvml="$(ldd "$build/bench/bench_cuda" | grep nvidia-ml || true)"
+  echo "NVML:$nvml"
+  if [[ "$nvml" == *"not found"* ]]; then
+    echo "error: add the directory of the driver's libnvidia-ml.so.1 to LD_LIBRARY_PATH" >&2
+    return 1
+  fi
 
   # One at a time, because anything running alongside would disturb the timings.
   # Shortest first, in case the session ends early.
@@ -196,6 +203,10 @@ full_run() {
 }
 
 if [ -d /usr/local/cuda/bin ]; then PATH="$PATH:/usr/local/cuda/bin"; fi
+# Where Colab keeps the driver's libraries.
+if [ -d /usr/lib64-nvidia ]; then
+  export LD_LIBRARY_PATH="/usr/lib64-nvidia${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+fi
 case "${1:-}" in
   --sass)
     [ $# -eq 3 ] || { echo "usage: $0 --sass BINARY OUT.csv" >&2; exit 2; }

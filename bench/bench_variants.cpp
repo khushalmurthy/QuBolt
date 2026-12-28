@@ -28,6 +28,7 @@
 #include <iomanip>
 #include <memory>
 #include <numbers>
+#include <set>
 #include <stdexcept>
 #include <string>
 #include <string_view>
@@ -51,7 +52,9 @@ constexpr std::size_t kMaxBlocks = std::size_t{1} << 12;
 constexpr int kDefaultQubits = 28;
 constexpr int kMinQubits = 5;
 constexpr int kMaxQubits = 32;
-constexpr int kRounds = 9;
+// Odd for the median, and a multiple of 3 and 5, the numbers of variants compared, so
+// that each variant starts equally many rounds.
+constexpr int kRounds = 15;
 
 int grid_blocks(std::size_t items) {
   return static_cast<int>(std::min((items + kBlockSize - 1) / kBlockSize, kMaxBlocks));
@@ -105,6 +108,7 @@ __device__ void add_product(thrust::complex<Real>& sum, Real re, Real im,
 
 // Two kernels and not one with a matrix accessor: taking the address of a by-value
 // argument can make the compiler copy it to local memory, which is a different test.
+// The device matrix is __restrict__ because a by-value one cannot alias the state either.
 // `#pragma unroll 1` keeps the row loop; the column loop is always unrolled, so that
 // `in` stays in registers.
 
@@ -138,7 +142,8 @@ __global__ void variant_value_kernel(thrust::complex<Real>* amps, std::size_t it
 
 template <class Real, int K, bool LoopRows, bool Fma>
 __global__ void variant_device_kernel(thrust::complex<Real>* amps, std::size_t items,
-                                      GateShape<Real, K> gate, const DeviceEntry<Real>* matrix) {
+                                      GateShape<Real, K> gate,
+                                      const DeviceEntry<Real>* __restrict__ matrix) {
   constexpr std::size_t kDim = GateShape<Real, K>::kDim;
   const std::size_t step = static_cast<std::size_t>(blockDim.x) * gridDim.x;
   for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < items;
@@ -275,10 +280,18 @@ std::vector<Variant> make_variants(const RawState<Real>& state, const std::vecto
 // Correctness
 // ---------------------------------------------------------------------------
 
+// Names a variant across gates, for the set of those that gave a wrong result.
+template <class Real>
+std::string variant_key(int k, const std::string& name) {
+  return (std::is_same_v<Real, float> ? "complex64 k=" : "complex128 k=") + std::to_string(k) +
+         " " + name;
+}
+
 template <class Real>
 bool matches(const char* what, const Variant& variant, int k, const RawState<Real>& state,
              const std::vector<std::complex<Real>>& before,
-             const std::vector<std::complex<double>>& want, double tolerance) {
+             const std::vector<std::complex<double>>& want, double tolerance,
+             std::set<std::string>& wrong) {
   std::vector<std::complex<Real>> got(before.size());
   const std::size_t bytes = before.size() * sizeof(std::complex<Real>);
   check(cudaMemcpy(state.data(), before.data(), bytes, cudaMemcpyHostToDevice), "cudaMemcpy");
@@ -291,9 +304,11 @@ bool matches(const char* what, const Variant& variant, int k, const RawState<Rea
     if (std::isnan(difference)) break;
   }
   const bool ok = worst <= tolerance;
-  if (!ok)
+  if (!ok) {
+    wrong.insert(variant_key<Real>(k, variant.name));
     std::printf("WRONG RESULT: %s, k=%d, %s: max difference %.3g, allowed %.3g\n",
                 variant.name.c_str(), k, what, worst, tolerance);
+  }
   return ok;
 }
 
@@ -303,7 +318,7 @@ bool matches(const char* what, const Variant& variant, int k, const RawState<Rea
 //    grid-stride loop must wrap. All amplitudes start near 2^(-n/2), and the bound
 //    is relative to that, or a skipped work item would go unnoticed.
 template <class Real, int K>
-bool check_variants(bool wrap) {
+bool check_variants(bool wrap, std::set<std::string>& wrong) {
   constexpr bool kFloat = std::is_same_v<Real, float>;
   const std::vector<qcsim::cplx> matrix = [] {
     // A different u3 per qubit: with equal ones, mixing up two targets would not show.
@@ -323,6 +338,8 @@ bool check_variants(bool wrap) {
     for (int q = 0; q + 1 < n; ++q)
       sv.apply_controlled_1q(q, q + 1, qcsim::gates::u3(0.0, 0.0, 0.5 + 0.1 * q));
   };
+  std::printf("checking %s k=%d\n", kFloat ? "complex64" : "complex128", K);
+  std::fflush(stdout);
   bool ok = true;
   {
     constexpr int n = 12;
@@ -343,7 +360,7 @@ bool check_variants(bool wrap) {
       const auto after = cpu.amplitudes();
       const std::vector<std::complex<double>> want(after.begin(), after.end());
       for (const Variant& v : make_variants<Real, K>(state, targets, matrix))
-        ok &= matches("against the CPU", v, K, state, before, want, kFloat ? 1e-5 : 1e-12);
+        ok &= matches("against the CPU", v, K, state, before, want, kFloat ? 1e-5 : 1e-12, wrong);
     }
   }
   if (wrap) {
@@ -362,7 +379,8 @@ bool check_variants(bool wrap) {
     const RawState<Real> state(n);
     const double tolerance = (kFloat ? 1e-4 : 1e-10) * std::pow(2.0, -n / 2.0);
     for (const Variant& v : make_variants<Real, K>(state, targets, matrix))
-      ok &= matches("against the library, wrapped grid", v, K, state, before, want, tolerance);
+      ok &=
+          matches("against the library, wrapped grid", v, K, state, before, want, tolerance, wrong);
   }
   return ok;
 }
@@ -377,13 +395,30 @@ double median(std::vector<double> values) {
   return values[kRounds / 2];
 }
 
-// Every round runs each variant once, starting with a different one each time, so
-// clock drift reaches all of them alike. The speedup is the median over rounds of
+// Puts both states in the same dense state. The library's starts at |0...0>, where a
+// few gates would leave nearly all amplitudes zero, and the power a GPU draws, and so
+// its clock, depends on the data.
+template <class Real>
+void prepare_dense(qcsim::cuda::StateVector<Real>& library, const RawState<Real>& state) {
+  const std::size_t bytes = (std::size_t{1} << state.num_qubits) * sizeof(*state.data());
+  const thrust::complex<Real> one(Real{1}, Real{0});
+  check(cudaMemset(state.data(), 0, bytes), "cudaMemset");
+  check(cudaMemcpy(state.data(), &one, sizeof(one), cudaMemcpyHostToDevice), "cudaMemcpy");
+  for (int q = 0; q < state.num_qubits; ++q) {
+    const qcsim::Mat2 u = qcsim::gates::u3(std::numbers::pi / 2, 0.3 * q, 0.7 * q);
+    library.apply_1q(q, u);
+    by_value<Real, 1, false, false>("prepare", state, {q}, {u.begin(), u.end()}).launch();
+  }
+}
+
+// Every round runs each variant once. The starting variant rotates and every other
+// round runs backwards, so clock drift reaches all variants alike and none always
+// follows the same neighbor. The speedup is the median over rounds of
 // library time / variant time within the same round.
 template <class Real, int K>
 void time_variants(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sampler,
                    const char* precision, qcsim::cuda::StateVector<Real>& library,
-                   const RawState<Real>& state) {
+                   const RawState<Real>& state, const std::set<std::string>& wrong) {
   const int n = state.num_qubits;
   const std::vector<qcsim::cplx> matrix = dense_unitary(K);
   const char* const set_names[] = {"low", "spread", "high"};
@@ -391,6 +426,8 @@ void time_variants(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sa
   for (std::size_t s = 0; s < sets.size(); ++s) {
     const std::vector<int>& targets = sets[s];
     std::vector<Variant> variants = make_variants<Real, K>(state, targets, matrix);
+    std::erase_if(variants,
+                  [&](const Variant& v) { return wrong.count(variant_key<Real>(K, v.name)) != 0; });
     variants.insert(variants.begin(),
                     Variant{"library", [&] { library.apply_matrix(targets, matrix); }});
 
@@ -399,7 +436,8 @@ void time_variants(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sa
     for (const Variant& v : variants) run_ns(v.launch, 1);  // warm-up
     for (std::size_t round = 0; round < kRounds; ++round)
       for (std::size_t i = 0; i < variants.size(); ++i) {
-        const std::size_t v = (round + i) % variants.size();
+        const std::size_t position = round % 2 == 0 ? i : variants.size() - 1 - i;
+        const std::size_t v = (round + position) % variants.size();
         const GpuSampler::Window window(sampler, telemetry[v]);
         ms[v][round] = run_ns(variants[v].launch, 1) / 1e6;
       }
@@ -437,21 +475,22 @@ int run(int qubits, const std::string& path) {
          "speedup_vs_library,"
       << kTelemetryHeader << '\n';
 
-  // First, so that a wrong variant is never timed. The wrapped check is slow on the
-  // host, so it runs for the sizes with the most and the fewest amplitudes per item.
-  bool ok = check_variants<float, 5>(true);
-  ok &= check_variants<double, 1>(true);
-  ok &= check_variants<double, 2>(false);
-  ok &= check_variants<double, 3>(false);
-  ok &= check_variants<double, 4>(false);
-  ok &= check_variants<double, 5>(true);
-  std::printf("results check: %s\n\n", ok ? "all variants match" : "FAILED, nothing timed");
+  // First, so that a wrong variant is never timed; the others still are. The wrapped check is slow
+  // on the host, so it runs for the sizes with the most and the fewest amplitudes per item.
+  std::set<std::string> wrong;
+  bool ok = check_variants<float, 5>(true, wrong);
+  ok &= check_variants<double, 1>(true, wrong);
+  ok &= check_variants<double, 2>(false, wrong);
+  ok &= check_variants<double, 3>(false, wrong);
+  ok &= check_variants<double, 4>(false, wrong);
+  ok &= check_variants<double, 5>(true, wrong);
+  std::printf("results check: %s\n\n",
+              ok ? "all variants match" : "FAILED, wrong variants are not timed");
   std::fflush(stdout);
-  if (!ok) return 1;
 
   std::printf("%-10s %-3s %-6s %-15s %9s %9s %9s %9s  %s\n", "precision", "k", "target", "variant",
               "median ms", "min ms", "max ms", "speedup", "SM MHz min/median, throttle");
-  bool complete = true;
+  bool complete = ok;
   const auto skipping = [&](const char* precision, const auto& body) {
     try {
       body();
@@ -463,20 +502,18 @@ int run(int qubits, const std::string& path) {
   skipping("complex64", [&] {
     auto library = make_state<float>(qubits);
     const RawState<float> state(qubits);
-    check(cudaMemset(state.data(), 0, (std::size_t{1} << qubits) * sizeof(*state.data())),
-          "cudaMemset");
-    time_variants<float, 5>(csv, info, sampler, "complex64", library, state);
+    prepare_dense(library, state);
+    time_variants<float, 5>(csv, info, sampler, "complex64", library, state, wrong);
   });
   skipping("complex128", [&] {
     auto library = make_state<double>(qubits);
     const RawState<double> state(qubits);
-    check(cudaMemset(state.data(), 0, (std::size_t{1} << qubits) * sizeof(*state.data())),
-          "cudaMemset");
-    time_variants<double, 1>(csv, info, sampler, "complex128", library, state);
-    time_variants<double, 2>(csv, info, sampler, "complex128", library, state);
-    time_variants<double, 3>(csv, info, sampler, "complex128", library, state);
-    time_variants<double, 4>(csv, info, sampler, "complex128", library, state);
-    time_variants<double, 5>(csv, info, sampler, "complex128", library, state);
+    prepare_dense(library, state);
+    time_variants<double, 1>(csv, info, sampler, "complex128", library, state, wrong);
+    time_variants<double, 2>(csv, info, sampler, "complex128", library, state, wrong);
+    time_variants<double, 3>(csv, info, sampler, "complex128", library, state, wrong);
+    time_variants<double, 4>(csv, info, sampler, "complex128", library, state, wrong);
+    time_variants<double, 5>(csv, info, sampler, "complex128", library, state, wrong);
   });
   return complete ? 0 : 1;
 }

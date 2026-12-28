@@ -190,7 +190,8 @@ so above 1 means qcsim is faster. The full data is in
 `bench_variants`, built only with `QCSIM_BENCH_VARIANTS=ON`, times experimental versions
 of the `apply_matrix` kernel against the library's, which it does not change. On a T4,
 one command builds it, counts the kernels' SASS instructions, tests the clock sampler,
-times the variants, records a new `bench_cuda` baseline and prints a summary:
+times the variants, records a new `bench_cuda` baseline and prints a summary. It
+needs about 8.6 GB of free GPU memory.
 
 ```sh
 bench/tune_t4.sh
