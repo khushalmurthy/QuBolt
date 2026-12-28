@@ -255,7 +255,8 @@ bool bench(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sampler,
 
 // Alternates blocks of timed runs with and without polling, so that clock drift
 // hits both alike. Polling is harmless if it moves the median by less than the
-// medians of the blocks without it differ among themselves, or by less than 1%.
+// medians of the blocks without it differ among themselves. That allowance is kept
+// between 1% and 3%, so that one noisy block cannot excuse a real change.
 template <class Launch>
 bool sampler_is_harmless(const char* name, const GpuSampler& sampler, const Launch& launch) {
   constexpr int kBlocks = 5;
@@ -275,7 +276,7 @@ bool sampler_is_harmless(const char* name, const GpuSampler& sampler, const Laun
   const double off_median = off[kBlocks / 2];
   const double change = on[kBlocks / 2] / off_median - 1;
   const double spread = (off.back() - off.front()) / off_median;
-  const bool ok = samples > 0 && std::abs(change) <= std::max(spread, 0.01);
+  const bool ok = samples > 0 && std::abs(change) <= std::clamp(spread, 0.01, 0.03);
   std::printf(
       "%-28s off %.1f ns, on %.1f ns, change %+.2f%%, spread without %.2f%%, "
       "%zu samples: %s\n",
