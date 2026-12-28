@@ -9,6 +9,7 @@
 #include <limits>
 #include <stdexcept>
 #include <string>
+#include <type_traits>
 
 #include "qcsim/detail/checks.hpp"
 #include "qcsim/detail/index.hpp"
@@ -105,6 +106,84 @@ __global__ void apply_controlled_1q_kernel(thrust::complex<Real>* amps, std::siz
   }
 }
 
+// Matrix entry as a plain struct, so that the kernel argument below is certainly
+// trivially copyable.
+template <class Real>
+struct Entry {
+  Real re, im;
+};
+
+// A K-qubit matrix gate, passed to the kernel by value.
+template <class Real, int K>
+struct FusedGate {
+  static constexpr std::size_t kDim = std::size_t{1} << K;
+  Entry<Real> matrix[kDim][kDim];
+  std::size_t offsets[kDim];  // state-index bits of each matrix index
+  int qubits[K];              // ascending
+};
+
+// One work item per group of 2^K amplitudes that differ only in the target bits.
+// Inserting a 0 at each target position (lowest first, so that higher positions
+// already refer to the final index) turns the item number into the group's base.
+//
+// Every K-dependent loop is fully unrolled, so that all indices into `in` are
+// constants and the compiler keeps it in registers, not in local memory.
+template <class Real, int K>
+__global__ void apply_matrix_kernel(thrust::complex<Real>* amps, std::size_t items,
+                                    FusedGate<Real, K> gate) {
+  constexpr std::size_t kDim = FusedGate<Real, K>::kDim;
+  const std::size_t step = static_cast<std::size_t>(blockDim.x) * gridDim.x;
+  for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < items;
+       i += step) {
+    std::size_t base = i;
+#pragma unroll
+    for (int b = 0; b < K; ++b) base = detail::insert_zero_bit(base, gate.qubits[b]);
+
+    thrust::complex<Real> in[kDim];
+#pragma unroll
+    for (std::size_t j = 0; j < kDim; ++j) in[j] = amps[base | gate.offsets[j]];
+
+#pragma unroll
+    for (std::size_t r = 0; r < kDim; ++r) {
+      thrust::complex<Real> sum(Real{0}, Real{0});
+#pragma unroll
+      for (std::size_t c = 0; c < kDim; ++c) {
+        const Entry<Real> m = gate.matrix[r][c];
+        sum += thrust::complex<Real>(m.re, m.im) * in[c];
+      }
+      amps[base | gate.offsets[r]] = sum;
+    }
+  }
+}
+
+// Builds the kernel argument for already validated inputs and launches.
+template <class Real, int K>
+void launch_apply_matrix(thrust::complex<Real>* amps, int num_qubits,
+                         const std::vector<int>& qubits, const std::vector<cplx>& matrix) {
+  using Fused = FusedGate<Real, K>;
+  static_assert(std::is_trivially_copyable_v<Fused>);
+  // The limit on kernel parameters since CUDA 12.1.
+  static_assert(sizeof(thrust::complex<Real>*) + sizeof(std::size_t) + sizeof(Fused) <= 32764);
+
+  Fused gate{};
+  for (std::size_t r = 0; r < Fused::kDim; ++r)
+    for (std::size_t c = 0; c < Fused::kDim; ++c) {
+      const cplx& z = matrix[r * Fused::kDim + c];
+      gate.matrix[r][c] = {static_cast<Real>(z.real()), static_cast<Real>(z.imag())};
+    }
+  // offsets[j] sets the state bit qubits[b] for every bit b set in j, so the
+  // caller's qubit order is encoded here and the kernel may sort the qubits.
+  for (std::size_t j = 0; j < Fused::kDim; ++j)
+    for (int b = 0; b < K; ++b)
+      if (j & (std::size_t{1} << b)) gate.offsets[j] |= std::size_t{1} << qubits[b];
+  std::copy(qubits.begin(), qubits.end(), gate.qubits);
+  std::sort(gate.qubits, gate.qubits + K);
+
+  const std::size_t items = std::size_t{1} << (num_qubits - K);
+  apply_matrix_kernel<Real, K><<<grid_blocks(items), kBlockSize>>>(amps, items, gate);
+  check(cudaGetLastError(), "apply_matrix kernel launch");
+}
+
 template <class Real>
 __global__ void probabilities_kernel(const thrust::complex<Real>* amps, double* probs,
                                      std::size_t count) {
@@ -199,6 +278,28 @@ void StateVector<Real>::apply_controlled_1q(int control, int target, const Mat2&
   apply_controlled_1q_kernel<Real><<<grid_blocks(pairs), kBlockSize>>>(
       static_cast<thrust::complex<Real>*>(amps_.get()), pairs, control, target, to_gate<Real>(u));
   check(cudaGetLastError(), "apply_controlled_1q kernel launch");
+}
+
+template <class Real>
+void StateVector<Real>::apply_matrix(const std::vector<int>& qubits,
+                                     const std::vector<cplx>& matrix) {
+  require_state();
+  detail::check_matrix(qubits, matrix.size(), num_qubits_);
+  auto* amps = static_cast<thrust::complex<Real>*>(amps_.get());
+  // The qubit count becomes a template argument, so the kernel can unroll.
+  static_assert(detail::kMaxMatrixQubits == 5);
+  switch (qubits.size()) {
+    case 1:
+      return launch_apply_matrix<Real, 1>(amps, num_qubits_, qubits, matrix);
+    case 2:
+      return launch_apply_matrix<Real, 2>(amps, num_qubits_, qubits, matrix);
+    case 3:
+      return launch_apply_matrix<Real, 3>(amps, num_qubits_, qubits, matrix);
+    case 4:
+      return launch_apply_matrix<Real, 4>(amps, num_qubits_, qubits, matrix);
+    case 5:
+      return launch_apply_matrix<Real, 5>(amps, num_qubits_, qubits, matrix);
+  }
 }
 
 template <class Real>

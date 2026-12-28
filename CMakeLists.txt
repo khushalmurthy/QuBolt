@@ -18,6 +18,14 @@ option(QCSIM_BUILD_TOOLS "Build command-line tools" ON)
 # variables at the moment it is created.
 if(QCSIM_ENABLE_CUDA)
   enable_language(CUDA)
+  # The fused-gate kernel takes its matrix by value: 16 KiB for 5 qubits in
+  # complex128. Before 12.1, kernel parameters were limited to 4 KiB.
+  if(CMAKE_CUDA_COMPILER_ID STREQUAL "NVIDIA" AND CMAKE_CUDA_COMPILER_VERSION VERSION_LESS 12.1)
+    message(FATAL_ERROR
+      "qcsim needs CUDA 12.1 or newer, but found ${CMAKE_CUDA_COMPILER_VERSION} "
+      "(${CMAKE_CUDA_COMPILER}). Install a newer CUDA toolkit, or configure with "
+      "-DQCSIM_ENABLE_CUDA=OFF for a CPU-only build.")
+  endif()
   set(CMAKE_CUDA_STANDARD 20)
   set(CMAKE_CUDA_STANDARD_REQUIRED ON)
 endif()
@@ -28,6 +36,7 @@ endif()
 add_library(qcsim
   src/cpu/statevector.cpp
   src/cpu/gates.cpp
+  src/passes/fusion.cpp
 )
 add_library(qcsim::qcsim ALIAS qcsim)
 

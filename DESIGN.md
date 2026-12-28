@@ -27,6 +27,10 @@ Consequences:
 `apply_controlled_1q(control, target, u)` applies `u` to `target` only on the
 basis states where `control` is 1.
 
+`MatrixGate` and `apply_matrix(qubits, matrix)` use a row-major 2^k x 2^k matrix
+for 1 to 5 qubits. `qubits[j]` is bit `j` of the matrix index, so `qubits[0]` is
+the least significant, as in Qiskit. The qubits may be in any order.
+
 ## Gate conventions
 
 `rx`, `ry`, `rz` are `exp(-i θ P / 2)` for P in {X, Y, Z}. `u3(θ, φ, λ)` follows
@@ -54,13 +58,28 @@ Supported gates: `h x y z s sdg t tdg rx ry rz u3 cx cy cz`. Output is one
 `re im` line per amplitude, index 0 first. This format will be replaced by an
 OpenQASM front end.
 
+## Gate fusion
+
+`fuse(circuit, max_qubits)` is greedy. A gate may join any block that is not
+earlier than the last block touching one of its qubits, as long as the block stays
+within `max_qubits`. The gate then moves only past blocks that share no qubit with
+it, and those commute with it. Two kinds of gate are left as they are:
+
+- A gate alone in its block. The controlled kernel touches half the state, and a
+  dense 4x4 matrix would touch all of it.
+- A gate on more than `max_qubits` qubits.
+
+The pass has no cost model: in double precision a large `max_qubits` can be slower
+than no fusion. `bench_fusion` measures this.
+
 ## Layout
 
 - `include/qcsim/` public headers
+- `src/passes/` circuit passes (gate fusion)
 - `src/cpu/` CPU backend (OpenMP optional)
 - `src/cuda/` CUDA backend (`qcsim::cuda::StateVector<float|double>`), built only
   with `QCSIM_ENABLE_CUDA=ON`. `sample` copies the probabilities to the host, so
   it needs 8 * 2^n bytes of host RAM.
-- `bench/` CUDA gate benchmark, built only with `QCSIM_ENABLE_CUDA=ON`
+- `bench/` CUDA gate and fusion benchmarks, built only with `QCSIM_ENABLE_CUDA=ON`
 - `tests/cpp/` GoogleTest suite
 - `tests/py/` differential tests against Qiskit
