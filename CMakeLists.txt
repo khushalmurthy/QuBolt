@@ -14,6 +14,14 @@ option(QCSIM_ENABLE_OPENMP "Use OpenMP if available" ON)
 option(QCSIM_BUILD_TESTS "Build the GoogleTest suite" ON)
 option(QCSIM_BUILD_TOOLS "Build command-line tools" ON)
 
+# Must come before add_library: a target takes its CUDA standard from these
+# variables at the moment it is created.
+if(QCSIM_ENABLE_CUDA)
+  enable_language(CUDA)
+  set(CMAKE_CUDA_STANDARD 20)
+  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
+endif()
+
 # ---------------------------------------------------------------------------
 # Library
 # ---------------------------------------------------------------------------
@@ -30,9 +38,10 @@ target_include_directories(qcsim PUBLIC
 target_compile_features(qcsim PUBLIC cxx_std_20)
 
 if(CMAKE_CXX_COMPILER_ID MATCHES "GNU|Clang")
-  target_compile_options(qcsim PRIVATE -Wall -Wextra -Wpedantic)
+  # C++ only: -Wpedantic floods warnings from the host code nvcc generates.
+  target_compile_options(qcsim PRIVATE $<$<COMPILE_LANGUAGE:CXX>:-Wall -Wextra -Wpedantic>)
 elseif(MSVC)
-  target_compile_options(qcsim PRIVATE /W4)
+  target_compile_options(qcsim PRIVATE $<$<COMPILE_LANGUAGE:CXX>:/W4>)
 endif()
 
 if(QCSIM_ENABLE_OPENMP)
@@ -47,9 +56,6 @@ if(QCSIM_ENABLE_OPENMP)
 endif()
 
 if(QCSIM_ENABLE_CUDA)
-  enable_language(CUDA)
-  set(CMAKE_CUDA_STANDARD 20)
-  set(CMAKE_CUDA_STANDARD_REQUIRED ON)
   file(GLOB QCSIM_CUDA_SOURCES CONFIGURE_DEPENDS "${CMAKE_CURRENT_SOURCE_DIR}/src/cuda/*.cu")
   if(QCSIM_CUDA_SOURCES)
     target_sources(qcsim PRIVATE ${QCSIM_CUDA_SOURCES})

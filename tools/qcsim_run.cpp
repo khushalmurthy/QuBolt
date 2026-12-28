@@ -1,5 +1,8 @@
 // Temporary circuit runner. Replaced by the OpenQASM front end later.
 //
+// Usage: qcsim_run [--backend cpu|cuda64|cuda128]   (default cpu; the cuda
+// backends need a build with QCSIM_ENABLE_CUDA=ON)
+//
 // Reads a circuit from stdin:
 //   qubits N
 //   h 0
@@ -19,6 +22,9 @@
 
 #include "qcsim/gates.hpp"
 #include "qcsim/statevector.hpp"
+#ifdef QCSIM_HAVE_CUDA
+#include "qcsim/cuda/statevector.hpp"
+#endif
 
 namespace {
 
@@ -54,10 +60,58 @@ qcsim::Mat2 matrix_for(const std::string& name, const std::vector<double>& p) {
   throw std::runtime_error("unknown gate: " + name);
 }
 
+// Applies the gate lines remaining on stdin and prints the final amplitudes.
+template <class StateVector>
+void run_circuit(int n, int line_no) {
+  std::string line;
+  StateVector sv(n);
+
+  while (std::getline(std::cin, line)) {
+    ++line_no;
+    std::istringstream ss(line);
+    std::string name;
+    if (!(ss >> name) || name[0] == '#') continue;
+
+    const GateSpec spec = spec_for(name);
+    std::vector<double> params(spec.num_params);
+    std::vector<int> qubits(spec.num_qubits);
+    for (auto& p : params)
+      if (!(ss >> p))
+        throw std::runtime_error("line " + std::to_string(line_no) + ": missing parameter");
+    for (auto& q : qubits)
+      if (!(ss >> q) || q < 0 || q >= n)
+        throw std::runtime_error("line " + std::to_string(line_no) + ": bad qubit index");
+
+    const qcsim::Mat2 u = matrix_for(name, params);
+    if (spec.num_qubits == 1)
+      sv.apply_1q(qubits[0], u);
+    else
+      sv.apply_controlled_1q(qubits[0], qubits[1], u);
+  }
+
+  for (const auto& a : sv.amplitudes())
+    std::printf("%.17g %.17g\n", static_cast<double>(a.real()), static_cast<double>(a.imag()));
+}
+
+std::string parse_backend(int argc, char** argv) {
+  if (argc == 1) return "cpu";
+  if (argc != 3 || std::string(argv[1]) != "--backend")
+    throw std::runtime_error("usage: qcsim_run [--backend cpu|cuda64|cuda128]");
+  const std::string backend = argv[2];
+  if (backend == "cpu") return backend;
+  if (backend != "cuda64" && backend != "cuda128")
+    throw std::runtime_error("unknown backend: " + backend);
+#ifndef QCSIM_HAVE_CUDA
+  throw std::runtime_error("backend " + backend + " needs a build with QCSIM_ENABLE_CUDA=ON");
+#endif
+  return backend;
+}
+
 }  // namespace
 
-int main() {
+int main(int argc, char** argv) {
   try {
+    const std::string backend = parse_backend(argc, argv);
     std::string line;
     int line_no = 0;
     int n = -1;
@@ -73,32 +127,14 @@ int main() {
     }
     if (n < 1) throw std::runtime_error("empty input: expected 'qubits N'");
 
-    qcsim::StateVector sv(n);
-
-    while (std::getline(std::cin, line)) {
-      ++line_no;
-      std::istringstream ss(line);
-      std::string name;
-      if (!(ss >> name) || name[0] == '#') continue;
-
-      const GateSpec spec = spec_for(name);
-      std::vector<double> params(spec.num_params);
-      std::vector<int> qubits(spec.num_qubits);
-      for (auto& p : params)
-        if (!(ss >> p))
-          throw std::runtime_error("line " + std::to_string(line_no) + ": missing parameter");
-      for (auto& q : qubits)
-        if (!(ss >> q) || q < 0 || q >= n)
-          throw std::runtime_error("line " + std::to_string(line_no) + ": bad qubit index");
-
-      const qcsim::Mat2 u = matrix_for(name, params);
-      if (spec.num_qubits == 1)
-        sv.apply_1q(qubits[0], u);
-      else
-        sv.apply_controlled_1q(qubits[0], qubits[1], u);
-    }
-
-    for (const auto& a : sv.amplitudes()) std::printf("%.17g %.17g\n", a.real(), a.imag());
+    if (backend == "cpu")
+      run_circuit<qcsim::StateVector>(n, line_no);
+#ifdef QCSIM_HAVE_CUDA
+    else if (backend == "cuda64")
+      run_circuit<qcsim::cuda::StateVector<float>>(n, line_no);
+    else
+      run_circuit<qcsim::cuda::StateVector<double>>(n, line_no);
+#endif
     return 0;
   } catch (const std::exception& e) {
     std::cerr << "qcsim_run: " << e.what() << '\n';

@@ -6,6 +6,27 @@ import pytest
 REPO_ROOT = Path(__file__).resolve().parents[2]
 DEFAULT_BINARY = REPO_ROOT / "build" / "debug" / "tools" / "qcsim_run"
 
+# Allowed |norm^2 - 1| per backend: cuda64 is single precision.
+NORM_TOL = {"cpu": 1e-10, "cuda64": 1e-5, "cuda128": 1e-10}
+
+
+@pytest.fixture(scope="session")
+def backend() -> str:
+    """Backend under test, from QCSIM_BACKEND (default cpu).
+
+    Fails (does not skip) on an unknown value. A binary built without CUDA
+    exits non-zero for a cuda backend, which fails the tests too.
+    """
+    name = os.environ.get("QCSIM_BACKEND", "cpu")
+    if name not in NORM_TOL:
+        pytest.fail(f"unknown QCSIM_BACKEND {name!r}; expected one of {sorted(NORM_TOL)}")
+    return name
+
+
+@pytest.fixture(scope="session")
+def norm_tol(backend) -> float:
+    return NORM_TOL[backend]
+
 
 @pytest.fixture(scope="session")
 def qcsim_run() -> Path:

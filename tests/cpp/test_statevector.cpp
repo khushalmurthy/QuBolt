@@ -284,6 +284,33 @@ TEST_P(SampleDistributionTest, CountsWithinFiveSigma) {
 
 INSTANTIATE_TEST_SUITE_P(FlipQubit1, SampleDistributionTest, ::testing::Bool());
 
+// apply_1q does not check unitarity, so a scaled identity gives a total
+// probability of s^2. Sampling must scale its draws by that actual total: without
+// it, 0.9 piles the excess on the last index and 1.1 starves the upper indices.
+TEST(Sample, CountsFollowProbabilitiesWhenNormIsNotOne) {
+  constexpr int kShots = 1'000'000;
+  constexpr std::uint64_t kSeed = 20260102;
+  const std::vector<double> want = {0.48, 0.12, 0.0, 0.0, 0.32, 0.08, 0.0, 0.0};
+
+  for (const double s : {0.9, 1.1}) {
+    SCOPED_TRACE(::testing::Message() << "seed " << kSeed << ", s " << s);
+    StateVector sv = sampling_state(false);
+    sv.apply_1q(1, qcsim::Mat2{s, 0.0, 0.0, s});
+    ASSERT_NEAR(norm_squared(sv), s * s, kTol);
+
+    std::vector<std::uint64_t> counts(want.size(), 0);
+    for (const std::uint64_t index : sv.sample(kShots, kSeed)) {
+      ASSERT_LT(index, counts.size());
+      ++counts[index];
+    }
+    for (std::size_t i = 0; i < want.size(); ++i) {
+      const double sigma = std::sqrt(kShots * want[i] * (1.0 - want[i]));
+      // sigma is 0 where want is 0, so those indices must never be drawn.
+      EXPECT_NEAR(static_cast<double>(counts[i]), kShots * want[i], 5.0 * sigma) << "index " << i;
+    }
+  }
+}
+
 TEST(Sample, SameSeedRepeatsAndDifferentSeedDiffers) {
   constexpr int kShots = 1000;
   constexpr std::uint64_t kSeed = 7;
