@@ -81,3 +81,14 @@ jobs:
 
       - name: Build the cuStateVec benchmark
         run: cmake --build build/cuda-custatevec-ci --target bench_custatevec
+
+      # It cannot run without a GPU, so check that the loader would find cuBLAS and
+      # cuStateVec from the executable alone.
+      - name: Check its run-time library paths
+        run: |
+          readelf -d build/cuda-custatevec-ci/bench/bench_custatevec | tee dynamic.txt
+          grep -q 'NEEDED.*libcustatevec\.so' dynamic.txt
+          grep -q 'NEEDED.*libcublas\.so' dynamic.txt
+          grep -q 'NEEDED.*libcublasLt\.so' dynamic.txt
+          grep -Eq '(RPATH|RUNPATH).*/usr/local/cuda' dynamic.txt
+          grep -Eq '(RPATH|RUNPATH).*/cuquantum/lib' dynamic.txt

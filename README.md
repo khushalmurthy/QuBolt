@@ -142,16 +142,17 @@ How the comparison is kept fair:
 
 - Both libraries run the same gates or the same fused matrices, in the same
   precision. Timed runs alternate between them.
-- Before timing, both must produce the same state (fidelity > 1 - 1e-10).
-  `--self-test` proves that this check works: it swaps control and target in
-  cuStateVec's gates and exits 0 only if the check catches it.
+- Before timing, both must produce the same state: fidelity > 1 - 1e-10, and a
+  relative error below 1e-4, which also catches a wrong norm or global phase.
+  `--self-test` swaps control and target in cuStateVec's gates and exits 0 only if
+  the check catches it.
 - cuStateVec is called only through `custatevecApplyMatrix`. Its own gate fusion and
   its calls for diagonal and permutation gates are not used, so this compares gate
   kernels, not the best time cuStateVec can reach.
 
 To split a long run, use `--circuit random|qft` and `--precision complex64|complex128`.
 Rows are saved as they are measured. An existing output file is overwritten, so give
-each part its own file. 28 qubits in complex128 needs about 8.5 GB of free GPU memory
+each part its own file. 28 qubits in complex128 needs about 8.7 GB of free GPU memory
 for the two states, plus cuStateVec's workspace, and 4.3 GB of host RAM.
 
 ## Run a circuit

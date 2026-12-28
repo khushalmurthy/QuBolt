@@ -33,7 +33,10 @@ if(QCSIM_ENABLE_CUSTATEVEC)
   # libcustatevec needs cuBLAS, but its RUNPATH only reaches a pip-installed one,
   # and ours covers direct dependencies only. So the executable must keep both
   # cuBLAS libraries as its own, although it calls neither: --no-as-needed does
-  # that, and link options come before the libraries on the link line.
+  # that, and link options come before the libraries on the link line. CMake leaves
+  # the toolkit's directory out of the RUNPATH when nvcc links it implicitly, so
+  # it is added explicitly.
+  set_target_properties(bench_custatevec PROPERTIES BUILD_RPATH "${CUDAToolkit_LIBRARY_DIR}")
   target_link_options(bench_custatevec PRIVATE "LINKER:--no-as-needed")
   target_link_libraries(bench_custatevec PRIVATE
     qcsim::qcsim "${CUSTATEVEC_LIBRARY}" CUDA::cublas CUDA::cublasLt)

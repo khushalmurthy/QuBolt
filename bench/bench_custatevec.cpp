@@ -49,6 +49,8 @@ constexpr int kMaxQubits = 32;
 constexpr int kMaxFusedQubits = 5;
 constexpr int kTimedRuns = 5;
 constexpr double kMinFidelity = 1 - 1e-10;
+// Far above complex64 rounding, far below any real mistake.
+constexpr double kMaxRelativeError = 1e-4;
 constexpr std::uint64_t kCheckSeed = 2;
 constexpr std::size_t kChunkAmplitudes = std::size_t{1} << 22;
 
@@ -164,7 +166,8 @@ class CuStateVec {
 
   void reserve_workspace(std::uint32_t targets, std::uint32_t controls) {
     const std::size_t side = std::size_t{1} << targets;
-    const std::vector<std::complex<Real>> matrix(side * side);
+    // Dense, in case the size depends on the contents.
+    const std::vector<std::complex<Real>> matrix(side * side, std::complex<Real>(1, 1));
     std::size_t bytes = 0;
     check_custatevec(custatevecApplyMatrixGetWorkspaceSize(
                          handle_.get(), kType, index_bits(), matrix.data(), kType,
@@ -196,10 +199,15 @@ class CuStateVec {
 // State check
 // ---------------------------------------------------------------------------
 
+// Fidelity is the project's accuracy measure, but it ignores the norm and a global
+// phase. The relative error sees both, so together they mean "the same state".
 struct Difference {
   double fidelity;
-  double max_amplitude;  // largest |a_i - b_i|, which also sees a global phase
-  bool passed() const { return fidelity > kMinFidelity; }  // false for NaN
+  double relative_error;  // |a - b| / |a|, over the whole state
+  double max_amplitude;   // largest |a_i - b_i|, only reported
+  bool passed() const {   // false for NaN
+    return fidelity > kMinFidelity && relative_error < kMaxRelativeError;
+  }
 };
 
 // Only `ours` is held whole on the host; the other state is read in chunks.
@@ -210,6 +218,7 @@ Difference compare(const std::vector<std::complex<Real>>& ours, const CuStateVec
   std::complex<double> overlap = 0;
   double norm_a = 0;
   double norm_b = 0;
+  double error = 0;
   double max_difference = 0;
   for (std::size_t first = 0; first < ours.size(); first += chunk.size()) {
     const std::size_t count = std::min(chunk.size(), ours.size() - first);
@@ -217,12 +226,14 @@ Difference compare(const std::vector<std::complex<Real>>& ours, const CuStateVec
     std::complex<double> chunk_overlap = 0;
     double chunk_a = 0;
     double chunk_b = 0;
+    double chunk_error = 0;
     for (std::size_t i = 0; i < count; ++i) {
       const std::complex<double> a(ours[first + i]);
       const std::complex<double> b(chunk[i]);
       chunk_overlap += std::conj(a) * b;
       chunk_a += std::norm(a);
       chunk_b += std::norm(b);
+      chunk_error += std::norm(a - b);
       const double difference = std::abs(a - b);
       // std::max would drop a NaN.
       if (difference > max_difference || std::isnan(difference)) max_difference = difference;
@@ -230,8 +241,9 @@ Difference compare(const std::vector<std::complex<Real>>& ours, const CuStateVec
     overlap += chunk_overlap;
     norm_a += chunk_a;
     norm_b += chunk_b;
+    error += chunk_error;
   }
-  return {std::norm(overlap) / (norm_a * norm_b), max_difference};
+  return {std::norm(overlap) / (norm_a * norm_b), std::sqrt(error / norm_a), max_difference};
 }
 
 // Runs `prepare` and then a circuit on each library, both from |0...0>. `ours`
@@ -307,7 +319,8 @@ void write_row(Report& report, const char* library, const char* precision, int q
              << ',' << config.name << ',' << precision << ',' << qubits << ',' << config.k << ','
              << config.gates << ',' << config.circuit.ops.size() << ',' << kTimedRuns << ','
              << timing.median_ms << ',' << timing.min_ms << ',' << timing.max_ms << ','
-             << 1 - difference.fidelity << ',' << difference.max_amplitude << '\n';
+             << 1 - difference.fidelity << ',' << difference.relative_error << ','
+             << difference.max_amplitude << '\n';
   if (!report.csv.flush()) throw std::runtime_error("writing the CSV failed");
 }
 
@@ -323,9 +336,9 @@ bool bench_configuration(Report& report, const char* precision, CuStateVec<Real>
   if (!difference.passed()) {
     std::fprintf(stderr,
                  "STATE CHECK FAILED: %s %s k=%s at %d qubits: infidelity %.3g, "
-                 "max amplitude difference %.3g\n",
+                 "relative error %.3g, max amplitude difference %.3g\n",
                  config.name, precision, label.c_str(), qubits, 1 - difference.fidelity,
-                 difference.max_amplitude);
+                 difference.relative_error, difference.max_amplitude);
     return false;
   }
 
@@ -338,7 +351,7 @@ bool bench_configuration(Report& report, const char* precision, CuStateVec<Real>
   run_ns(run_theirs, 1);
   std::array<double, kTimedRuns> our_ms{};
   std::array<double, kTimedRuns> their_ms{};
-  for (int i = 0; i < kTimedRuns; ++i) {
+  for (std::size_t i = 0; i < our_ms.size(); ++i) {
     our_ms[i] = run_ns(run_ours, 1) / 1e6;
     their_ms[i] = run_ns(run_theirs, 1) / 1e6;
   }
@@ -397,7 +410,7 @@ int run_benchmark(const Options& options) {
              << "gpu,driver_version,cuda_driver_version,cuda_runtime_version,"
                 "cuda_toolkit_version,custatevec_version,library,circuit,precision,qubits,"
                 "max_fused_qubits,gates,operations,timed_runs,median_ms,min_ms,max_ms,"
-                "infidelity,max_amplitude_difference\n";
+                "infidelity,relative_error,max_amplitude_difference\n";
   if (!report.csv.flush()) throw std::runtime_error("writing the CSV failed");
 
   std::vector<NamedCircuit> circuits;
