@@ -33,13 +33,17 @@ constexpr int kWarmupRuns = 1;
 constexpr int kTimedRuns = 5;
 
 template <class Real>
-double median_circuit_ms(qcsim::cuda::StateVector<Real>& state, const qcsim::Circuit& circuit) {
+double median_circuit_ms(qcsim::cuda::StateVector<Real>& state, const qcsim::Circuit& circuit,
+                         const GpuSampler& sampler, Telemetry& telemetry) {
   // Gate cost does not depend on the amplitudes, so runs continue from the
   // previous state instead of resetting it.
   const auto launch = [&] { qcsim::run(state, circuit); };
   for (int i = 0; i < kWarmupRuns; ++i) run_ns(launch, 1);
   std::vector<double> times(kTimedRuns);
-  for (double& t : times) t = run_ns(launch, 1) / 1e6;
+  {
+    const GpuSampler::Window window(sampler, telemetry);
+    for (double& t : times) t = run_ns(launch, 1) / 1e6;
+  }
   static_assert(kTimedRuns % 2 == 1, "the median is the middle element");
   std::nth_element(times.begin(), times.begin() + kTimedRuns / 2, times.end());
   return times[kTimedRuns / 2];
@@ -47,8 +51,9 @@ double median_circuit_ms(qcsim::cuda::StateVector<Real>& state, const qcsim::Cir
 
 // max_fused_qubits 0 means unfused.
 template <class Real>
-void bench_circuit(std::ofstream& csv, const GpuInfo& info, const char* precision,
-                   qcsim::cuda::StateVector<Real>& state, const NamedCircuit& input) {
+void bench_circuit(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sampler,
+                   const char* precision, qcsim::cuda::StateVector<Real>& state,
+                   const NamedCircuit& input) {
   double unfused_ms = 0;
   for (int k = 0; k <= kMaxFusedQubits; ++k) {
     double fusion_ms = 0;
@@ -60,30 +65,33 @@ void bench_circuit(std::ofstream& csv, const GpuInfo& info, const char* precisio
       fusion_ms = std::chrono::duration<double, std::milli>(stop - start).count();
     }
     const qcsim::Circuit& circuit = k > 0 ? fused : input.circuit;
-    const double ms = median_circuit_ms(state, circuit);
+    Telemetry telemetry;
+    const double ms = median_circuit_ms(state, circuit, sampler, telemetry);
     if (k == 0) unfused_ms = ms;
 
     const std::string label = k > 0 ? std::to_string(k) : "unfused";
-    std::printf("%-8s %-10s %8s %6zu %6zu %11.3f %12.1f %8.2fx\n", input.name, precision,
+    std::printf("%-8s %-10s %8s %6zu %6zu %11.3f %12.1f %8.2fx  %s\n", input.name, precision,
                 label.c_str(), input.circuit.ops.size(), circuit.ops.size(), fusion_ms, ms,
-                unfused_ms / ms);
+                unfused_ms / ms, telemetry_text(telemetry).c_str());
     std::fflush(stdout);
     csv << csv_quoted(info.gpu) << ',' << info.driver_version << ',' << info.cuda_driver_version
         << ',' << info.cuda_runtime_version << ',' << info.cuda_toolkit_version << ',' << input.name
         << ',' << precision << ',' << kQubits << ',' << k << ',' << input.circuit.ops.size() << ','
         << circuit.ops.size() << ',' << fusion_ms << ',' << kTimedRuns << ',' << ms << ','
-        << unfused_ms / ms << '\n';
+        << unfused_ms / ms << ',';
+    write_telemetry(csv, telemetry);
+    csv << '\n';
     if (!csv.flush()) throw std::runtime_error("writing the CSV failed");
   }
 }
 
 // Returns false if the precision was skipped for lack of GPU memory.
 template <class Real>
-bool bench(std::ofstream& csv, const GpuInfo& info, const char* precision,
-           const std::vector<NamedCircuit>& circuits) {
+bool bench(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sampler,
+           const char* precision, const std::vector<NamedCircuit>& circuits) {
   try {
     qcsim::cuda::StateVector<Real> state = make_state<Real>(kQubits);
-    for (const NamedCircuit& c : circuits) bench_circuit(csv, info, precision, state, c);
+    for (const NamedCircuit& c : circuits) bench_circuit(csv, info, sampler, precision, state, c);
     return true;
   } catch (const OutOfMemory& e) {
     std::fprintf(stderr, "skipping %s: %s\n", precision, e.what());
@@ -93,24 +101,26 @@ bool bench(std::ofstream& csv, const GpuInfo& info, const char* precision,
 
 int run_all(const char* path) {
   const GpuInfo info = query_gpu();
+  const GpuSampler sampler;
   // Opened before measuring, so a bad path fails at once.
   std::ofstream csv(path);
   if (!csv) throw std::runtime_error(std::string("cannot open ") + path);
   csv << std::setprecision(10)
       << "gpu,driver_version,cuda_driver_version,cuda_runtime_version,cuda_toolkit_version,"
          "circuit,precision,qubits,max_fused_qubits,gates,operations,fusion_ms,timed_runs,"
-         "median_ms_per_circuit,speedup_vs_unfused\n";
+         "median_ms_per_circuit,speedup_vs_unfused,"
+      << kTelemetryHeader << '\n';
 
   std::printf("GPU: %s\nDriver: %s\nCUDA: driver supports %s, runtime %s, toolkit %s\n\n",
               info.gpu.c_str(), info.driver_version.c_str(), info.cuda_driver_version.c_str(),
               info.cuda_runtime_version.c_str(), info.cuda_toolkit_version.c_str());
-  std::printf("%-8s %-10s %8s %6s %6s %11s %12s %9s\n", "circuit", "precision", "k", "gates", "ops",
-              "fusion ms", "circuit ms", "speedup");
+  std::printf("%-8s %-10s %8s %6s %6s %11s %12s %9s  %s\n", "circuit", "precision", "k", "gates",
+              "ops", "fusion ms", "circuit ms", "speedup", "SM MHz min/median, throttle");
 
   const std::vector<NamedCircuit> circuits = {{"random", random_circuit(kQubits)},
                                               {"qft", qft_circuit(kQubits)}};
-  bool complete = bench<float>(csv, info, "complex64", circuits);
-  complete &= bench<double>(csv, info, "complex128", circuits);
+  bool complete = bench<float>(csv, info, sampler, "complex64", circuits);
+  complete &= bench<double>(csv, info, sampler, "complex128", circuits);
 
   csv.close();
   if (!csv) throw std::runtime_error("writing the CSV failed");
