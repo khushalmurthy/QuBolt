@@ -122,16 +122,40 @@ struct FusedGate {
   int qubits[K];              // ascending
 };
 
+// sum += m * a. Written with thrust::complex this takes six operations: two
+// multiplies, two fused multiply-adds and two adds. Explicit fma takes four.
+template <bool Fma, class Real>
+__device__ void add_product(thrust::complex<Real>& sum, const Entry<Real>& m,
+                            const thrust::complex<Real>& a) {
+  if constexpr (Fma) {
+    const Real re = fma(-m.im, a.imag(), fma(m.re, a.real(), sum.real()));
+    const Real im = fma(m.im, a.real(), fma(m.re, a.imag(), sum.imag()));
+    sum = thrust::complex<Real>(re, im);
+  } else {
+    sum += thrust::complex<Real>(m.re, m.im) * a;
+  }
+}
+
 // One work item per group of 2^K amplitudes that differ only in the target bits.
 // Inserting a 0 at each target position (lowest first, so that higher positions
 // already refer to the final index) turns the item number into the group's base.
 //
-// Every K-dependent loop is fully unrolled, so that all indices into `in` are
+// Every loop that indexes `in` is fully unrolled, so that those indices are
 // constants and the compiler can keep it in registers instead of local memory.
+//
+// Two choices depend on the precision and K, both measured on a T4 (see
+// bench/results/t4-tuning-log.txt):
+//  - complex64, K = 5 keeps the loop over matrix rows. Unrolling it makes 100 KiB
+//    of code instead of 8 and is 1.5 to 3.1 times slower, probably because the
+//    code no longer fits in the instruction cache.
+//  - complex128, K >= 2 uses explicit fma, which is 1.4 to 1.6 times faster. At
+//    K = 1 memory bandwidth is the limit and fma gains nothing.
 template <class Real, int K>
 __global__ void apply_matrix_kernel(thrust::complex<Real>* amps, std::size_t items,
                                     FusedGate<Real, K> gate) {
   constexpr std::size_t kDim = FusedGate<Real, K>::kDim;
+  constexpr bool kLoopRows = std::is_same_v<Real, float> && K == 5;
+  constexpr bool kFma = std::is_same_v<Real, double> && K >= 2;
   const std::size_t step = static_cast<std::size_t>(blockDim.x) * gridDim.x;
   for (std::size_t i = static_cast<std::size_t>(blockIdx.x) * blockDim.x + threadIdx.x; i < items;
        i += step) {
@@ -143,13 +167,13 @@ __global__ void apply_matrix_kernel(thrust::complex<Real>* amps, std::size_t ite
 #pragma unroll
     for (std::size_t j = 0; j < kDim; ++j) in[j] = amps[base | gate.offsets[j]];
 
-#pragma unroll
+#pragma unroll(kLoopRows ? 1 : static_cast<int>(kDim))
     for (std::size_t r = 0; r < kDim; ++r) {
       thrust::complex<Real> sum(Real{0}, Real{0});
 #pragma unroll
       for (std::size_t c = 0; c < kDim; ++c) {
         const Entry<Real> m = gate.matrix[r][c];
-        sum += thrust::complex<Real>(m.re, m.im) * in[c];
+        add_product<kFma>(sum, m, in[c]);
       }
       amps[base | gate.offsets[r]] = sum;
     }

@@ -67,8 +67,8 @@ from NVML every 5 ms: the lowest and median SM clock, the median memory clock, a
 `throttle_reasons`, every `nvmlClocksThrottleReason*` bit that was seen (for example
 0x4 is the power cap, 0x20 and 0x40 are thermal). Compare two rows only if these
 agree. Empty fields mean that NVML gave no data. `bench_cuda --check-sampler` tests
-that the polling does not change the times. The CSV files in `bench/results` were
-recorded before these columns existed.
+that the polling does not change the times. Of the CSV files in `bench/results`, only
+`t4-custatevec-complex64-tuned.csv` has these columns; the others are older.
 
 Reading the results:
 
@@ -100,22 +100,31 @@ build/cuda-release/bench/bench_fusion build/cuda-release/bench_fusion.csv
 ```
 
 Measured on a Tesla T4 (driver 580.82.07, CUDA 13.0), as speedup over the unfused
-circuit. The full data is in
-[bench/results/t4-fusion.csv](bench/results/t4-fusion.csv).
+circuit:
 
 | Circuit | Precision | Unfused | k=1 | k=2 | k=3 | k=4 | k=5 |
 |---|---|---|---|---|---|---|---|
-| random | complex64 | 6.94 s | 1.01x | 2.57x | 3.45x | **3.97x** | 2.47x |
-| random | complex128 | 13.41 s | 1.00x | 1.40x | **1.42x** | 0.80x | 0.58x |
-| qft | complex64 | 5.43 s | 1.00x | 1.10x | 1.40x | **1.85x** | 1.06x |
-| qft | complex128 | 10.22 s | 1.00x | 0.95x | 0.44x | 0.34x | 0.24x |
+| random | complex64 | 6.84 s | - | 2.53x | 4.32x (noisy) | 4.03x | 3.81x |
+| random | complex128, before tuning | 13.41 s | 1.00x | 1.40x | **1.42x** | 0.80x | 0.58x |
+| qft | complex64 | 5.43 s | - | 1.10x | 1.39x | 1.83x | 1.81x |
+| qft | complex128, before tuning | 10.22 s | 1.00x | 0.95x | 0.44x | 0.34x | 0.24x |
+
+- **complex64** is measured after the [kernel tuning](#kernel-tuning). It is the qcsim
+  part of the [cuStateVec comparison](#custatevec-comparison), which does not run `k` = 1:
+  [t4-custatevec-complex64-tuned.csv](bench/results/t4-custatevec-complex64-tuned.csv).
+- **complex128** is from before the tuning, which made its kernels for `k` >= 2 faster:
+  [t4-fusion.csv](bench/results/t4-fusion.csv). **28 qubits in complex128 has not been
+  run yet after the tuning.** That file also has the old complex64 times.
 
 Advice for a T4:
 
-- **complex64:** use `k` = 4.
-- **complex128, dense circuits** (like `random`): use `k` = 3. `k` = 2 is almost as
-  fast.
-- **complex128, QFT-like circuits** (mostly controlled gates): do not fuse.
+- **complex64:** use `k` = 4. `k` = 5 is about as fast. On `random`, `k` = 3 is too
+  noisy to pick a winner: its runs took 1.58 s to 2.02 s, which spans all the `k` = 4
+  and `k` = 5 runs.
+- **complex128, dense circuits** (like `random`): `k` = 3 was best before the tuning,
+  and `k` = 2 almost as fast.
+- **complex128, QFT-like circuits** (mostly controlled gates): fusing did not help
+  before the tuning.
 
 Why the best `k` varies:
 
@@ -125,9 +134,10 @@ Why the best `k` varies:
   less from fusion.
 - `k` = 1 merges nothing in these two circuits, so it matches unfused.
 
-`k` = 5 is slower than `k` = 4 in every case, even in complex64, where it runs fewer
-operations and arithmetic alone predicted it to be the fastest. This slowdown is
-unexplained.
+Before the tuning, `k` = 5 in complex64 was much slower than `k` = 4: 2.84 s against
+1.70 s on `random` and 5.15 s against 2.94 s on `qft`. The cause was most likely the
+kernel's code size. Now the two are close: 1.80 s against 1.70 s, and 3.00 s against
+2.97 s.
 
 ### cuStateVec comparison
 
@@ -165,25 +175,83 @@ for the two states, plus cuStateVec's workspace, and 4.3 GB of host RAM.
 
 Measured on a Tesla T4 (driver 580.82.07, CUDA 13.0, cuStateVec 1.16.0) at 28 qubits
 in complex64. Times are medians of 5 runs. The ratio is cuStateVec time / qcsim time,
-so above 1 means qcsim is faster. The full data is in
-[bench/results/t4-custatevec-complex64.csv](bench/results/t4-custatevec-complex64.csv).
-**28 qubits in complex128 has not been run yet.**
+so above 1 means qcsim is faster. The qcsim kernels are the [tuned](#kernel-tuning)
+ones. The full data is in
+[t4-custatevec-complex64-tuned.csv](bench/results/t4-custatevec-complex64-tuned.csv),
+and the same run before the tuning is in
+[t4-custatevec-complex64.csv](bench/results/t4-custatevec-complex64.csv).
+**28 qubits in complex128 after the tuning has not been run yet.**
 
 | Circuit | | Unfused | k=2 | k=3 | k=4 | k=5 |
 |---|---|---|---|---|---|---|
-| random | qcsim | 6.84 s | 2.70 s | 1.58 s | 1.70 s | 2.84 s |
-| random | cuStateVec | 6.35 s | 2.53 s | 1.82 s | 1.81 s | 1.73 s |
-| random | ratio | 0.93 | 0.94 | noisy | noisy | 0.61 |
-| qft | qcsim | 5.42 s | 4.93 s | 3.89 s | 2.94 s | 5.15 s |
-| qft | cuStateVec | 5.04 s | 4.58 s | 3.84 s | 2.98 s | 2.91 s |
-| qft | ratio | 0.93 | 0.93 | noisy | noisy | 0.56 |
+| random | qcsim | 6.84 s | 2.70 s | 1.58 s | 1.70 s | 1.80 s |
+| random | cuStateVec | 6.36 s | 2.53 s | 1.88 s | 1.80 s | 1.74 s |
+| random | ratio | 0.93 | 0.94 | noisy | 1.06 | 0.97 |
+| qft | qcsim | 5.43 s | 4.93 s | 3.90 s | 2.97 s | 3.00 s |
+| qft | cuStateVec | 5.04 s | 4.58 s | 3.84 s | 3.01 s | 2.95 s |
+| qft | ratio | 0.93 | 0.93 | 0.99 | 1.01 | 0.98 |
 
 - **Unfused and `k` = 2:** cuStateVec takes 6-7% less time.
-- **`k` = 3 and 4:** too noisy to call a winner. cuStateVec's `k` = 3 runs on `random`
-  spread by 22% of their median. qcsim's `k` = 3 time on `random` was 21% lower than in
-  [t4-fusion.csv](bench/results/t4-fusion.csv). The cause is unknown.
-- **`k` = 5:** cuStateVec takes about 40% less time. It does not show the slowdown that
-  qcsim has at `k` = 5.
+- **`k` = 3 on `random`:** too noisy to pick a winner. The runs spread by 27% of their
+  median for qcsim and by 20% for cuStateVec.
+- **`k` = 3 on `qft`, and `k` = 4 and 5:** no clear winner. The medians differ by 1% to
+  6%, and the two libraries' run times overlap.
+- **`k` = 5:** the tuning cut qcsim's time by 37% on `random` and by 42% on `qft`.
+  Before it, the ratios were 0.61 and 0.56.
+- Every row hit the T4's 70 W power cap (`throttle_reasons` 0x4).
+
+### Kernel tuning
+
+Experimental versions of the `apply_matrix` kernel were timed against the original one
+on a Tesla T4 (driver 580.82.07, CUDA 13.0) at 28 qubits. The two winners are now the
+library's kernels and the others are deleted. All versions gave correct results. The
+full output is in
+[bench/results/t4-tuning-log.txt](bench/results/t4-tuning-log.txt). It names commit
+2fa8163, which still has every version and the benchmark that timed them.
+
+Speedup over the original kernel, on the lowest, spread out and highest target qubits:
+
+| Precision | k | Version | Low | Spread | High | Code size | Now used |
+|---|---|---|---|---|---|---|---|
+| complex64 | 5 | original: matrix by value, rows unrolled | 1.00x | 1.00x | 1.00x | 100 KiB | |
+| complex64 | 5 | matrix by value, loop over rows | **1.51x** | **2.64x** | **3.10x** | 7.5 KiB | yes |
+| complex64 | 5 | matrix in device memory, rows unrolled | 0.80x | 0.91x | 0.96x | 132 KiB | |
+| complex64 | 5 | matrix in device memory, loop over rows | 1.16x | 1.57x | 1.75x | 7.5 KiB | |
+| complex128 | 1 | explicit `fma` | 0.98x | 1.00x | 0.99x | 1.0 KiB | |
+| complex128 | 2 | explicit `fma` | **1.52x** | **1.53x** | **1.54x** | 2.1 KiB | yes |
+| complex128 | 3 | explicit `fma` | **1.47x** | **1.48x** | **1.49x** | 5.6 KiB | yes |
+| complex128 | 4 | explicit `fma` | **1.44x** | **1.48x** | **1.48x** | 18.5 KiB | yes |
+| complex128 | 5 | explicit `fma` | **1.53x** | **1.47x** | **1.56x** | 68.2 KiB | yes |
+
+- **complex64, `k` = 5 points to code size.** Both versions with a loop over the matrix
+  rows have 7.5 KiB of code and are faster than the original with 100 KiB. The largest
+  one, 132 KiB, is the slowest. The likely reason is that the unrolled code does not fit
+  in the instruction cache. That is inferred from the timings: no cache misses were
+  counted.
+- **The constant-cache idea failed.** A by-value matrix is read through the constant
+  cache, and at `k` = 5 its 8 KiB might have been too much for it. But moving the matrix
+  to device memory made the kernel slower, both with rows unrolled and with the loop.
+- **complex128:** `thrust::complex` needs 6 double-precision operations per matrix
+  entry, explicit `fma` needs 4. At `k` = 1 that gains nothing, so `k` = 1 is unchanged.
+- **Power cap:** 322 of the 336 timed rows in the log hit the T4's 70 W power cap
+  (`throttle_reasons` 0x4), including every row behind the table above. The GPU then
+  lowers its clock, so these times depend on power draw too, and a T4 with a different
+  limit or temperature can give different ones.
+- **Noise:** a repeated copy of the original kernel measured 1.05x to 1.12x at complex64
+  `k` = 5, so small differences there mean nothing. In complex128 it was within 6%.
+- **Clock sampler:** turning it on changed the times by at most 0.17%.
+
+The log's last section, a new `bench_cuda` baseline, still used the original kernels. With
+the tuned kernels in the library (commit c34580a), the C++ tests, the Python tests in both
+precisions and the cuStateVec self-test all pass on a T4.
+
+On a T4, one command counts the library kernels' SASS instructions, tests the clock
+sampler, records a new `bench_cuda` baseline and prints a summary. It needs about 4.4 GB
+of free GPU memory.
+
+```sh
+bench/tune_t4.sh
+```
 
 ## Run a circuit
 
