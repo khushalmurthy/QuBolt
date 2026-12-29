@@ -1,36 +1,26 @@
 #!/usr/bin/env bash
-# Collects everything needed to tune the apply_matrix kernel in one run on a T4:
-# the SASS instruction counts, the clock sampler check, the variant timings and a new
-# baseline. It changes no source file and picks no winner.
+# Collects what is needed to judge the apply_matrix kernel in one run on a T4: the SASS
+# instruction counts, the clock sampler check and a new baseline. It changes no source
+# file.
 #
 # Usage: bench/tune_t4.sh [new-output-directory]   default: build/tune-t4-<date>-<time>
 #        bench/tune_t4.sh --sass BINARY OUT.csv    only count SASS instructions (sm_75)
 #        bench/tune_t4.sh --summary DIRECTORY      only print a finished run's summary
 set -euo pipefail
 
-# One row per apply_matrix kernel, for the library and for the variants. The full
-# disassembly is kept next to the CSV.
+# One row per apply_matrix kernel. The full disassembly is kept next to the CSV.
 count_sass() {
   local binary=$1 csv=$2
   cuobjdump -sass -arch sm_75 "$binary" >"$csv.sass.txt" || return 1
   python3 - "$csv.sass.txt" "$csv" <<'PY'
 import collections, csv, re, sys
 
-KERNEL = re.compile(r"(apply_matrix_kernel|variant_value_kernel|variant_device_kernel)"
-                    r"I([fd])Li(\d)E(?:Lb([01])ELb([01])E)?")
+KERNEL = re.compile(r"apply_matrix_kernelI([fd])Li(\d)E")
 LINE = re.compile(r"/\*([0-9a-f]{4,})\*/\s+(?:@!?U?P\w+\s+)?([A-Z][A-Z0-9_]*)([^;]*);")
 
 def name_of(match):
-    kernel, real, k, loop, fma = match.groups()
-    if kernel == "apply_matrix_kernel":
-        variant = "library"
-    elif fma == "1":
-        variant = "fma"
-    elif kernel == "variant_value_kernel":
-        variant = "value+loop" if loop == "1" else "copy"
-    else:
-        variant = "device+loop" if loop == "1" else "device+unrolled"
-    return ("complex64" if real == "f" else "complex128", int(k), variant)
+    real, k = match.groups()
+    return ("complex64" if real == "f" else "complex128", int(k))
 
 rows, current = {}, None
 for line in open(sys.argv[1], errors="replace"):
@@ -55,25 +45,25 @@ for line in open(sys.argv[1], errors="replace"):
 
 if not rows:
     sys.exit("no apply_matrix kernels found in the SASS")
-fields = ["precision", "k", "variant", "mul", "fma", "add", "ops_per_entry", "const_operands",
+fields = ["precision", "k", "mul", "fma", "add", "ops_per_entry", "const_operands",
           "ldc", "ldg", "local_memory", "registers", "code_kib"]
-order = ["library", "copy", "value+loop", "device+unrolled", "device+loop", "fma"]
 with open(sys.argv[2], "w", newline="") as out:
     writer = csv.writer(out)
     writer.writerow(fields)
-    print("%-10s %1s %-15s %6s %6s %6s %9s %9s %5s %5s %7s %5s %8s" % (
-        "precision", "k", "variant", "mul", "fma", "add", "ops/entry", "c[] args", "LDC", "LDG",
+    print("%-10s %1s %6s %6s %6s %9s %9s %5s %5s %7s %5s %8s" % (
+        "precision", "k", "mul", "fma", "add", "ops/entry", "c[] args", "LDC", "LDG",
         "LDL+STL", "regs", "code KiB"))
-    for key in sorted(rows, key=lambda r: (r[0] != "complex64", r[1], order.index(r[2]))):
+    for key in sorted(rows, key=lambda r: (r[0] != "complex64", r[1])):
         c = rows[key]
         p = "F" if key[0] == "complex64" else "D"
         ops = [c[p + "mul"], c[p + "fma"], c[p + "add"]]
-        # Static counts: a row loop holds one row, so its code covers 2^k entries.
-        entries = 2 ** key[1] if key[2].endswith("+loop") else 4 ** key[1]
+        # Static counts. The library keeps a loop over rows for complex64 k = 5 only,
+        # so that code covers one row, 2^k entries, and all other code covers 4^k.
+        entries = 2 ** key[1] if key == ("complex64", 5) else 4 ** key[1]
         row = [*key, *ops, round(sum(ops) / entries, 2), c["const_operands"], c["ldc"], c["ldg"],
                c["local"], c["registers"], round(c["bytes"] / 1024, 1)]
         writer.writerow(row)
-        print("%-10s %1d %-15s %6d %6d %6d %9.2f %9d %5d %5d %7d %5d %8.1f" % tuple(row))
+        print("%-10s %1d %6d %6d %6d %9.2f %9d %5d %5d %7d %5d %8.1f" % tuple(row))
 PY
 }
 
@@ -94,30 +84,13 @@ for name in ("steps.txt", "sampler.txt"):
     if os.path.exists(path):
         print(open(path).read().rstrip())
 
-sass = {(r["precision"], r["k"], r["variant"]): r for r in read("sass.csv")}
-groups = collections.defaultdict(dict)
-for r in read("variants.csv"):
-    groups[r["precision"], r["k"], r["variant"]][r["targets"]] = r
-if groups:
-    print("\nVariants: speedup over the library kernel on low/spread/high qubits (above 1 is "
-          "faster).\nspread = worst (max - min) / median. 'copy' should be close to 1.00.")
-    print("%-10s %1s %-15s %17s %7s %14s %9s %9s %8s %7s" % (
-        "precision", "k", "variant", "speedup", "spread", "SM MHz", "throttle", "ops/entry",
-        "code KiB", "LDL+STL"))
-sets = ("low", "spread", "high")
-for key, by_set in groups.items():
-    rows = [by_set[s] for s in sets if s in by_set]
-    spread = max((float(r["max_ms"]) - float(r["min_ms"])) / float(r["median_ms"]) for r in rows)
-    clocks = "/".join(r["sm_clock_median_mhz"] or "-" for r in rows)
-    reasons = 0
-    for r in rows:
-        reasons |= int(r["throttle_reasons"] or "0x0", 16)
-    known = any(r["throttle_reasons"] for r in rows)
-    s = sass.get(key, {})
-    print("%-10s %1s %-15s %17s %6.1f%% %14s %9s %9s %8s %7s" % (
-        *key, "/".join("%.2f" % float(r["speedup_vs_library"]) for r in rows), 100 * spread, clocks,
-        hex(reasons) if known else "-", s.get("ops_per_entry", "-"), s.get("code_kib", "-"),
-        s.get("local_memory", "-")))
+sass = read("sass.csv")
+if sass:
+    print("\nSASS of the apply_matrix kernels:")
+    print("%-10s %1s %9s %8s %7s" % ("precision", "k", "ops/entry", "code KiB", "LDL+STL"))
+    for r in sass:
+        print("%-10s %1s %9s %8s %7s" % (r["precision"], r["k"], r["ops_per_entry"],
+                                         r["code_kib"], r["local_memory"]))
 
 baseline = [r for r in read("baseline.csv") if r["operation"] == "apply_matrix"
             and r["qubits"] == "28"]
@@ -148,9 +121,9 @@ check_sampler() {
 }
 
 build_benchmarks() {
-  cmake --preset cuda-release -B "$build" -DQCSIM_BENCH_VARIANTS=ON -DQCSIM_BUILD_TESTS=OFF \
-    -DQCSIM_BUILD_TOOLS=OFF >"$out/build.log" 2>&1 || return 1
-  cmake --build "$build" --target bench_cuda bench_variants >>"$out/build.log" 2>&1
+  cmake --preset cuda-release -B "$build" -DQCSIM_BUILD_TESTS=OFF -DQCSIM_BUILD_TOOLS=OFF \
+    >"$out/build.log" 2>&1 || return 1
+  cmake --build "$build" --target bench_cuda >>"$out/build.log" 2>&1
 }
 
 full_run() {
@@ -191,9 +164,8 @@ full_run() {
 
   # One at a time, because anything running alongside would disturb the timings.
   # Shortest first, in case the session ends early.
-  step "SASS counts" count_sass "$build/bench/bench_variants" "$out/sass.csv"
+  step "SASS counts" count_sass "$build/bench/bench_cuda" "$out/sass.csv"
   step "sampler on/off" check_sampler
-  step "kernel variants" "$build/bench/bench_variants" "$out/variants.csv"
   step "baseline" "$build/bench/bench_cuda" "$out/baseline.csv"
 
   printf '\n=== SUMMARY ===\n'

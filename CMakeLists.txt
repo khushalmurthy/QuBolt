@@ -14,13 +14,9 @@ option(QCSIM_ENABLE_OPENMP "Use OpenMP if available" ON)
 option(QCSIM_BUILD_TESTS "Build the GoogleTest suite" ON)
 option(QCSIM_BUILD_TOOLS "Build command-line tools" ON)
 option(QCSIM_ENABLE_CUSTATEVEC "Build the benchmark against NVIDIA cuStateVec" OFF)
-option(QCSIM_BENCH_VARIANTS "Build the benchmark of experimental kernel variants" OFF)
 
 if(QCSIM_ENABLE_CUSTATEVEC AND NOT QCSIM_ENABLE_CUDA)
   message(FATAL_ERROR "QCSIM_ENABLE_CUSTATEVEC needs QCSIM_ENABLE_CUDA=ON.")
-endif()
-if(QCSIM_BENCH_VARIANTS AND NOT QCSIM_ENABLE_CUDA)
-  message(FATAL_ERROR "QCSIM_BENCH_VARIANTS needs QCSIM_ENABLE_CUDA=ON.")
 endif()
 
 # Must come before add_library: a target takes its CUDA standard from these
