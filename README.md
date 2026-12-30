@@ -2,7 +2,7 @@
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/logo-dark.svg">
-  <img src="docs/images/logo-light.svg" alt="qcsim logo: a qubit drawn as an arrow inside a Bloch sphere" width="190">
+  <img src="docs/images/logo-light.svg" alt="QuBolt logo: a qubit drawn as an arrow inside a Bloch sphere" width="190">
 </picture>
 
 # QuBolt
@@ -27,22 +27,22 @@ A quantum circuit simulator written from scratch in C++20 and CUDA. It simulates
 
 A quantum computer with *n* qubits is described by 2ⁿ complex numbers. At 28 qubits that is 268 million numbers, or 2 GB, and **most gates read and rewrite all of them**. The math per number is tiny, so the real limit is how fast the GPU can move memory.
 
-qcsim is built around that fact. It applies gates close to the memory speed the GPU can actually reach, then merges neighboring gates so the state is read and written fewer times.
+QuBolt is built around that fact. It applies gates close to the memory speed the GPU can actually reach, then merges neighboring gates so the state is read and written fewer times.
 
 ## Results
 
 <picture>
   <source media="(prefers-color-scheme: dark)" srcset="docs/images/results-dark.svg">
-  <img src="docs/images/results-light.svg" alt="Bar chart of seconds per 28-qubit circuit for qcsim and NVIDIA cuStateVec on a Tesla T4. The numbers are in the table below." width="100%">
+  <img src="docs/images/results-light.svg" alt="Bar chart of seconds per 28-qubit circuit for QuBolt and NVIDIA cuStateVec on a Tesla T4. The numbers are in the table below." width="100%">
 </picture>
 
 Here *k* is the largest number of qubits merged into one gate. Times are medians of 5 runs.
 
 | 28 qubits, Tesla T4, single precision | Unfused | k=2 | k=3 | k=4 | k=5 |
 | --- | --- | --- | --- | --- | --- |
-| Random circuit: **qcsim** | 6.84 s | 2.70 s | 1.58 s | 1.70 s | 1.80 s |
+| Random circuit: **QuBolt** | 6.84 s | 2.70 s | 1.58 s | 1.70 s | 1.80 s |
 | Random circuit: cuStateVec | 6.36 s | 2.53 s | 1.88 s | 1.80 s | 1.74 s |
-| QFT: **qcsim** | 5.43 s | 4.93 s | 3.90 s | 2.97 s | 3.00 s |
+| QFT: **QuBolt** | 5.43 s | 4.93 s | 3.90 s | 2.97 s | 3.00 s |
 | QFT: cuStateVec | 5.04 s | 4.58 s | 3.84 s | 3.01 s | 2.95 s |
 
 - **Close to NVIDIA:** cuStateVec takes 6-7% less time unfused and at k=2. From k=3 up there is no clear winner.
@@ -133,8 +133,8 @@ On a Mac: `brew install cmake ninja libomp uv`
 ### 1. Build
 
 ```bash
-git clone https://github.com/khushalmurthy/qcsim.git
-cd qcsim
+git clone https://github.com/khushalmurthy/qubolt.git
+cd qubolt
 cmake --preset debug
 cmake --build --preset debug
 ```
@@ -144,7 +144,7 @@ cmake --build --preset debug
 This entangles three qubits (a GHZ state):
 
 ```bash
-printf 'qubits 3\nh 0\ncx 0 1\ncx 1 2\n' | build/debug/tools/qcsim_run
+printf 'qubits 3\nh 0\ncx 0 1\ncx 1 2\n' | build/debug/tools/qubolt_run
 ```
 
 It prints the real and imaginary part of all 8 amplitudes. Only `|000⟩` and `|111⟩` are possible, each with amplitude 1/√2:
@@ -160,7 +160,7 @@ It prints the real and imaginary part of all 8 amplitudes. Only `|000⟩` and `|
 0.70710678118654746 0
 ```
 
-Gates: `h x y z s sdg t tdg rx ry rz u3 cx cy cz`. The format is described in [DESIGN.md](DESIGN.md#temporary-circuit-format-toolsqcsim_run).
+Gates: `h x y z s sdg t tdg rx ry rz u3 cx cy cz`. The format is described in [DESIGN.md](DESIGN.md#temporary-circuit-format-toolsqubolt_run).
 
 ### 3. Test
 
@@ -189,7 +189,7 @@ Open a new notebook, choose **Runtime → Change runtime type → T4 GPU**, and 
 %%bash
 export PATH=/usr/local/cuda/bin:$PATH
 pip install -q "cmake>=3.25" ninja uv
-git clone -q https://github.com/khushalmurthy/qcsim.git && cd qcsim
+git clone -q https://github.com/khushalmurthy/qubolt.git && cd qubolt
 cmake --preset cuda-release && cmake --build --preset cuda-release
 ctest --preset cuda-release
 ```
@@ -198,10 +198,10 @@ ctest --preset cuda-release
 
 ## Use it in your own C++ project
 
-Put qcsim inside your project folder:
+Put QuBolt inside your project folder:
 
 ```bash
-git clone https://github.com/khushalmurthy/qcsim.git
+git clone https://github.com/khushalmurthy/qubolt.git
 ```
 
 **`main.cpp`**
@@ -209,13 +209,13 @@ git clone https://github.com/khushalmurthy/qcsim.git
 ```cpp
 #include <iostream>
 
-#include "qcsim/circuit.hpp"
-#include "qcsim/gates.hpp"
-#include "qcsim/passes/fusion.hpp"
-#include "qcsim/statevector.hpp"
+#include "qubolt/circuit.hpp"
+#include "qubolt/gates.hpp"
+#include "qubolt/passes/fusion.hpp"
+#include "qubolt/statevector.hpp"
 
 int main() {
-  using namespace qcsim;
+  using namespace qubolt;
 
   Circuit circuit{3, {}};
   circuit.ops.push_back(Gate{-1, 0, gates::H});  // H on qubit 0
@@ -235,24 +235,24 @@ int main() {
 cmake_minimum_required(VERSION 3.25)
 project(my_app CXX)
 
-set(QCSIM_BUILD_TESTS OFF)
-add_subdirectory(qcsim)
+set(QUBOLT_BUILD_TESTS OFF)
+add_subdirectory(qubolt)
 
 add_executable(my_app main.cpp)
-target_link_libraries(my_app PRIVATE qcsim::qcsim)
+target_link_libraries(my_app PRIVATE qubolt::qubolt)
 ```
 
 **Build and run:**
 
 ```bash
-cmake -B build -G Ninja          # for the GPU backend, add -DQCSIM_ENABLE_CUDA=ON
+cmake -B build -G Ninja          # for the GPU backend, add -DQUBOLT_ENABLE_CUDA=ON
 cmake --build build
 ./build/my_app
 ```
 
 It prints only 0 (`000`) and 7 (`111`), because the three qubits are entangled.
 
-**On a GPU,** include `qcsim/cuda/statevector.hpp` and use `cuda::StateVector<float>` (or `<double>`) in place of `StateVector`. The rest stays the same.
+**On a GPU,** include `qubolt/cuda/statevector.hpp` and use `cuda::StateVector<float>` (or `<double>`) in place of `StateVector`. The rest stays the same.
 
 ## Hunting for Qiskit bugs
 
@@ -261,8 +261,8 @@ Qiskit rewrites every circuit before running it. If a rewrite is wrong, the answ
 ```mermaid
 flowchart LR
     A["Random circuit"] --> B["Qiskit compiler<br/>levels 0 to 3"]
-    A --> C["qcsim"]
-    B --> D["qcsim"]
+    A --> C["QuBolt"]
+    B --> D["QuBolt"]
     C --> E{"Same state?"}
     D --> E
     E -->|yes| F["Next seed"]
@@ -296,14 +296,14 @@ Why each issue happens, and the blind spot that first hid 51 planted bugs: [docs
 ## Project structure
 
 ```
-qcsim/
-├── include/qcsim/        # Public headers: circuit, gates, state vector, fusion
+qubolt/
+├── include/qubolt/       # Public headers: circuit, gates, state vector, fusion
 ├── src/
 │   ├── cpu/              # Reference backend
 │   ├── cuda/             # GPU kernels
 │   └── passes/           # Gate fusion
 ├── tools/
-│   ├── qcsim_run.cpp     # Run a circuit from the command line
+│   ├── qubolt_run.cpp    # Run a circuit from the command line
 │   └── fuzz/             # Qiskit compiler fuzzer
 ├── tests/
 │   ├── cpp/              # GoogleTest, including GPU against CPU

@@ -11,9 +11,9 @@
 #include <utility>
 #include <vector>
 
-#include "qcsim/detail/checks.hpp"
+#include "qubolt/detail/checks.hpp"
 
-namespace qcsim::detail {
+namespace qubolt::detail {
 
 /// Draws `shots` indices with probability proportional to `probs`.
 inline std::vector<std::uint64_t> sample_from_probabilities(std::vector<double> probs, int shots,
@@ -48,4 +48,4 @@ inline std::vector<std::uint64_t> sample_from_probabilities(std::vector<double> 
   return result;
 }
 
-}  // namespace qcsim::detail
+}  // namespace qubolt::detail

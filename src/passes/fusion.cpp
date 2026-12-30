@@ -1,4 +1,4 @@
-#include "qcsim/passes/fusion.hpp"
+#include "qubolt/passes/fusion.hpp"
 
 #include <algorithm>
 #include <cstddef>
@@ -7,9 +7,9 @@
 #include <utility>
 #include <vector>
 
-#include "qcsim/detail/checks.hpp"
+#include "qubolt/detail/checks.hpp"
 
-namespace qcsim {
+namespace qubolt {
 
 namespace {
 
@@ -138,4 +138,4 @@ Circuit fuse(const Circuit& circuit, int max_qubits) {
   return fused;
 }
 
-}  // namespace qcsim
+}  // namespace qubolt

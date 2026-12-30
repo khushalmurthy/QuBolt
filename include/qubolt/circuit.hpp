@@ -4,9 +4,9 @@
 #include <variant>
 #include <vector>
 
-#include "qcsim/gates.hpp"
+#include "qubolt/gates.hpp"
 
-namespace qcsim {
+namespace qubolt {
 
 /// A 2x2 unitary on `target`, optionally controlled.
 struct Gate {
@@ -46,4 +46,4 @@ void run(State& state, const Circuit& circuit) {
   }
 }
 
-}  // namespace qcsim
+}  // namespace qubolt

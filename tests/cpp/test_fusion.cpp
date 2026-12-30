@@ -16,31 +16,31 @@
 #include <gtest/gtest.h>
 
 #include "circuits.hpp"
-#include "qcsim/circuit.hpp"
-#include "qcsim/gates.hpp"
-#include "qcsim/passes/fusion.hpp"
-#include "qcsim/statevector.hpp"
+#include "qubolt/circuit.hpp"
+#include "qubolt/gates.hpp"
+#include "qubolt/passes/fusion.hpp"
+#include "qubolt/statevector.hpp"
 
 namespace {
 
-namespace g = qcsim::gates;
-using qcsim::cplx;
-using qcsim::Gate;
-using qcsim::MatrixGate;
-using qcsim::StateVector;
-using qcsim_test::describe;
-using qcsim_test::describe_qubits;
-using qcsim_test::entangled_circuit;
-using qcsim_test::mixed_circuit;
-using qcsim_test::qubit_choices;
-using qcsim_test::random_unitary;
-using qcsim_test::vectors_match;
+namespace g = qubolt::gates;
+using qubolt::cplx;
+using qubolt::Gate;
+using qubolt::MatrixGate;
+using qubolt::StateVector;
+using qubolt_test::describe;
+using qubolt_test::describe_qubits;
+using qubolt_test::entangled_circuit;
+using qubolt_test::mixed_circuit;
+using qubolt_test::qubit_choices;
+using qubolt_test::random_unitary;
+using qubolt_test::vectors_match;
 
 constexpr double kTol = 1e-12;
 
-StateVector prepared(int n, const qcsim_test::Circuit& circuit) {
+StateVector prepared(int n, const qubolt_test::Circuit& circuit) {
   StateVector sv(n);
-  qcsim::run(sv, qcsim_test::to_ir(n, circuit));
+  qubolt::run(sv, qubolt_test::to_ir(n, circuit));
   return sv;
 }
 
@@ -152,7 +152,7 @@ TEST(ApplyMatrix, InvalidArgumentsLeaveStateUntouched) {
 
 // Checks the shape of a fused circuit: no new matrix gate wider than the limit,
 // narrower than 2, unsorted or of the wrong size.
-void expect_well_formed(const qcsim::Circuit& input, const qcsim::Circuit& fused,
+void expect_well_formed(const qubolt::Circuit& input, const qubolt::Circuit& fused,
                         int max_qubits) {
   EXPECT_EQ(fused.num_qubits, input.num_qubits);
   EXPECT_LE(fused.ops.size(), input.ops.size());
@@ -174,15 +174,15 @@ void expect_well_formed(const qcsim::Circuit& input, const qcsim::Circuit& fused
   }
 }
 
-void check_fused_against_unfused(const qcsim::Circuit& circuit, const std::string& context) {
+void check_fused_against_unfused(const qubolt::Circuit& circuit, const std::string& context) {
   StateVector want(circuit.num_qubits);
-  qcsim::run(want, circuit);
+  qubolt::run(want, circuit);
   for (int k = 1; k <= 5; ++k) {
     SCOPED_TRACE(::testing::Message() << context << ", max_qubits " << k);
-    const qcsim::Circuit fused = qcsim::fuse(circuit, k);
+    const qubolt::Circuit fused = qubolt::fuse(circuit, k);
     expect_well_formed(circuit, fused, k);
     StateVector got(circuit.num_qubits);
-    qcsim::run(got, fused);
+    qubolt::run(got, fused);
     ASSERT_TRUE(vectors_match(got.amplitudes(), want.amplitudes(), kTol));
   }
 }
@@ -191,9 +191,9 @@ TEST(Fusion, RandomCircuitsMatchUnfused) {
   for (std::uint64_t seed = 0; seed < 500; ++seed) {
     std::mt19937_64 rng(seed);
     const int n = 1 + static_cast<int>(seed % 10);
-    const auto ops = qcsim_test::random_circuit(n, 1 + static_cast<int>(seed % 97), rng);
+    const auto ops = qubolt_test::random_circuit(n, 1 + static_cast<int>(seed % 97), rng);
     check_fused_against_unfused(
-        qcsim_test::to_ir(n, ops),
+        qubolt_test::to_ir(n, ops),
         "seed " + std::to_string(seed) + ", n " + std::to_string(n) + "\n" + describe(ops));
     if (HasFatalFailure()) return;
   }
@@ -204,14 +204,14 @@ TEST(Fusion, RandomCircuitsWithInputMatrixGatesMatchUnfused) {
     std::mt19937_64 rng(seed);
     const int n = 1 + static_cast<int>(seed % 10);
     std::string description;
-    const qcsim::Circuit circuit = mixed_circuit(n, 60, rng, description);
+    const qubolt::Circuit circuit = mixed_circuit(n, 60, rng, description);
     check_fused_against_unfused(
         circuit, "seed " + std::to_string(seed) + ", n " + std::to_string(n) + "\n" + description);
     if (HasFatalFailure()) return;
   }
 }
 
-void expect_same_gate(const qcsim::Operation& got, const Gate& want) {
+void expect_same_gate(const qubolt::Operation& got, const Gate& want) {
   const auto* gate = std::get_if<Gate>(&got);
   ASSERT_NE(gate, nullptr) << "expected a Gate, got a MatrixGate";
   EXPECT_EQ(gate->control, want.control);
@@ -219,7 +219,7 @@ void expect_same_gate(const qcsim::Operation& got, const Gate& want) {
   EXPECT_EQ(gate->u, want.u);
 }
 
-void expect_matrix_on(const qcsim::Operation& got, const std::vector<int>& qubits) {
+void expect_matrix_on(const qubolt::Operation& got, const std::vector<int>& qubits) {
   const auto* gate = std::get_if<MatrixGate>(&got);
   ASSERT_NE(gate, nullptr) << "expected a MatrixGate on " << describe_qubits(qubits);
   EXPECT_EQ(gate->qubits, qubits);
@@ -227,7 +227,7 @@ void expect_matrix_on(const qcsim::Operation& got, const std::vector<int>& qubit
 
 // T * H = [[1, 1], [w, -w]] / sqrt(2) with w = e^{i pi/4}; H * T differs.
 TEST(Fusion, OneQubitBlockMultipliesInCircuitOrder) {
-  const qcsim::Circuit fused = qcsim::fuse({1, {Gate{-1, 0, g::H}, Gate{-1, 0, g::T}}}, 1);
+  const qubolt::Circuit fused = qubolt::fuse({1, {Gate{-1, 0, g::H}, Gate{-1, 0, g::T}}}, 1);
   ASSERT_EQ(fused.ops.size(), 1u);
   const auto* gate = std::get_if<Gate>(&fused.ops[0]);
   ASSERT_NE(gate, nullptr);
@@ -235,7 +235,7 @@ TEST(Fusion, OneQubitBlockMultipliesInCircuitOrder) {
   EXPECT_EQ(gate->target, 0);
   const double r = std::sqrt(0.5);
   const cplx w(r, r);
-  const qcsim::Mat2 want = {r, r, w * r, -w * r};
+  const qubolt::Mat2 want = {r, r, w * r, -w * r};
   for (std::size_t i = 0; i < 4; ++i) EXPECT_LE(std::abs(gate->u[i] - want[i]), kTol) << i;
 }
 
@@ -243,7 +243,7 @@ TEST(Fusion, OneQubitBlockMultipliesInCircuitOrder) {
 // |01>. Checked on the whole 4x4 product: (CX)(I x X) is, by column c, the basis
 // state 3, 0, 1, 2.
 TEST(Fusion, TwoQubitBlockMultipliesInCircuitOrder) {
-  const qcsim::Circuit fused = qcsim::fuse({2, {Gate{-1, 0, g::X}, Gate{0, 1, g::X}}}, 2);
+  const qubolt::Circuit fused = qubolt::fuse({2, {Gate{-1, 0, g::X}, Gate{0, 1, g::X}}}, 2);
   ASSERT_EQ(fused.ops.size(), 1u);
   expect_matrix_on(fused.ops[0], {0, 1});
   std::vector<cplx> want(16, 0.0);
@@ -256,7 +256,7 @@ TEST(Fusion, GateMovesPastDisjointBlockToJoinEarlierOne) {
   const Gate a{0, 1, g::X};
   const Gate b{2, 3, g::X};
   const Gate c{-1, 0, g::H};
-  const qcsim::Circuit fused = qcsim::fuse({4, {a, b, c}}, 2);
+  const qubolt::Circuit fused = qubolt::fuse({4, {a, b, c}}, 2);
   ASSERT_EQ(fused.ops.size(), 2u);
   expect_matrix_on(fused.ops[0], {0, 1});
   expect_same_gate(fused.ops[1], b);
@@ -268,14 +268,14 @@ TEST(Fusion, GateNeverMovesPastBlockSharingAQubit) {
   const Gate a{0, 1, g::X};
   const Gate b{1, 2, g::H};
   const Gate c{0, 1, g::Y};
-  const qcsim::Circuit fused = qcsim::fuse({3, {a, b, c}}, 2);
+  const qubolt::Circuit fused = qubolt::fuse({3, {a, b, c}}, 2);
   ASSERT_EQ(fused.ops.size(), 3u);
   expect_same_gate(fused.ops[0], a);
   expect_same_gate(fused.ops[1], b);
   expect_same_gate(fused.ops[2], c);
 
   // A gate on qubit 1 alone joins the second block, not the first.
-  const qcsim::Circuit joined = qcsim::fuse({3, {a, b, Gate{-1, 1, g::T}}}, 2);
+  const qubolt::Circuit joined = qubolt::fuse({3, {a, b, Gate{-1, 1, g::T}}}, 2);
   ASSERT_EQ(joined.ops.size(), 2u);
   expect_same_gate(joined.ops[0], a);
   expect_matrix_on(joined.ops[1], {1, 2});
@@ -285,7 +285,7 @@ TEST(Fusion, LoneControlledGateStaysAGate) {
   const Gate cx{2, 0, g::X};
   for (int k = 1; k <= 5; ++k) {
     SCOPED_TRACE(::testing::Message() << "max_qubits " << k);
-    const qcsim::Circuit fused = qcsim::fuse({3, {cx}}, k);
+    const qubolt::Circuit fused = qubolt::fuse({3, {cx}}, k);
     ASSERT_EQ(fused.ops.size(), 1u);
     expect_same_gate(fused.ops[0], cx);
   }
@@ -296,7 +296,7 @@ TEST(Fusion, ControlledGatesPassThroughAtOneQubit) {
   const Gate cx{0, 1, g::X};
   const Gate t{-1, 0, g::T};
   // Nothing crosses the controlled gate on a shared qubit.
-  const qcsim::Circuit fused = qcsim::fuse({3, {h, cx, t}}, 1);
+  const qubolt::Circuit fused = qubolt::fuse({3, {h, cx, t}}, 1);
   ASSERT_EQ(fused.ops.size(), 3u);
   expect_same_gate(fused.ops[0], h);
   expect_same_gate(fused.ops[1], cx);
@@ -304,7 +304,7 @@ TEST(Fusion, ControlledGatesPassThroughAtOneQubit) {
 
   // A disjoint controlled gate can be crossed.
   const Gate far{1, 2, g::X};
-  const qcsim::Circuit crossed = qcsim::fuse({3, {h, far, t}}, 1);
+  const qubolt::Circuit crossed = qubolt::fuse({3, {h, far, t}}, 1);
   ASSERT_EQ(crossed.ops.size(), 2u);
   EXPECT_EQ(std::get<Gate>(crossed.ops[0]).target, 0);
   expect_same_gate(crossed.ops[1], far);
@@ -321,20 +321,20 @@ TEST(Fusion, InputMatrixGatePassesThroughAndBlocksItsQubits) {
   const Gate t2{-1, 2, g::T};
   for (int k = 1; k <= 5; ++k) {
     SCOPED_TRACE(::testing::Message() << "max_qubits " << k);
-    const auto expect_unchanged = [&m](const qcsim::Operation& op) {
+    const auto expect_unchanged = [&m](const qubolt::Operation& op) {
       const auto* gate = std::get_if<MatrixGate>(&op);
       ASSERT_NE(gate, nullptr);
       EXPECT_EQ(gate->qubits, m.qubits);
       EXPECT_EQ(gate->matrix, m.matrix);
     };
-    const qcsim::Circuit shared = qcsim::fuse({3, {h, m, t}}, k);
+    const qubolt::Circuit shared = qubolt::fuse({3, {h, m, t}}, k);
     ASSERT_EQ(shared.ops.size(), 3u);
     expect_same_gate(shared.ops[0], h);
     expect_unchanged(shared.ops[1]);
     expect_same_gate(shared.ops[2], t);
 
     // Gates on qubit 2 merge across it.
-    const qcsim::Circuit disjoint = qcsim::fuse({3, {h2, m, t2}}, k);
+    const qubolt::Circuit disjoint = qubolt::fuse({3, {h2, m, t2}}, k);
     ASSERT_EQ(disjoint.ops.size(), 2u);
     EXPECT_EQ(std::get<Gate>(disjoint.ops[0]).target, 2);
     expect_unchanged(disjoint.ops[1]);
@@ -344,7 +344,7 @@ TEST(Fusion, InputMatrixGatePassesThroughAndBlocksItsQubits) {
 TEST(Fusion, EmptyCircuit) {
   for (const int n : {0, 1, 5}) {
     for (int k = 1; k <= 5; ++k) {
-      const qcsim::Circuit fused = qcsim::fuse({n, {}}, k);
+      const qubolt::Circuit fused = qubolt::fuse({n, {}}, k);
       EXPECT_EQ(fused.num_qubits, n);
       EXPECT_TRUE(fused.ops.empty());
     }
@@ -352,15 +352,15 @@ TEST(Fusion, EmptyCircuit) {
 }
 
 TEST(Fusion, InvalidMaxQubits) {
-  const qcsim::Circuit circuit{2, {Gate{-1, 0, g::H}}};
+  const qubolt::Circuit circuit{2, {Gate{-1, 0, g::H}}};
   for (const int k : {0, 6, -1, std::numeric_limits<int>::min(), std::numeric_limits<int>::max()}) {
-    EXPECT_THROW(qcsim::fuse(circuit, k), std::invalid_argument) << k;
-    EXPECT_THROW(qcsim::fuse({2, {}}, k), std::invalid_argument) << k;
+    EXPECT_THROW(qubolt::fuse(circuit, k), std::invalid_argument) << k;
+    EXPECT_THROW(qubolt::fuse({2, {}}, k), std::invalid_argument) << k;
   }
 }
 
 TEST(Fusion, InvalidOperations) {
-  const std::vector<qcsim::Operation> bad = {
+  const std::vector<qubolt::Operation> bad = {
       Gate{-1, -1, g::X},
       Gate{-1, 3, g::X},
       Gate{3, 0, g::X},
@@ -376,18 +376,18 @@ TEST(Fusion, InvalidOperations) {
   for (std::size_t i = 0; i < bad.size(); ++i) {
     for (int k = 1; k <= 5; ++k) {
       // After a valid gate, so that the check is not only on the first one.
-      EXPECT_THROW(qcsim::fuse({3, {Gate{-1, 0, g::H}, bad[i]}}, k), std::invalid_argument)
+      EXPECT_THROW(qubolt::fuse({3, {Gate{-1, 0, g::H}, bad[i]}}, k), std::invalid_argument)
           << "operation " << i << ", max_qubits " << k;
     }
   }
 }
 
 TEST(Run, QubitCountMismatchThrows) {
-  const qcsim::Circuit circuit{3, {Gate{-1, 0, g::X}}};
+  const qubolt::Circuit circuit{3, {Gate{-1, 0, g::X}}};
   for (const int n : {0, 2, 4}) {
     StateVector sv(n);
     const auto before = sv.amplitudes();
-    EXPECT_THROW(qcsim::run(sv, circuit), std::invalid_argument) << n;
+    EXPECT_THROW(qubolt::run(sv, circuit), std::invalid_argument) << n;
     EXPECT_EQ(sv.amplitudes(), before) << n;
   }
 }

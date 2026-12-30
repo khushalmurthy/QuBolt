@@ -38,13 +38,13 @@
       "name": "cuda-debug",
       "displayName": "Debug + CUDA (needs a local NVIDIA GPU)",
       "inherits": "debug",
-      "cacheVariables": { "QCSIM_ENABLE_CUDA": "ON", "CMAKE_CUDA_ARCHITECTURES": "native" }
+      "cacheVariables": { "QUBOLT_ENABLE_CUDA": "ON", "CMAKE_CUDA_ARCHITECTURES": "native" }
     },
     {
       "name": "cuda-release",
       "displayName": "Release + CUDA (needs a local NVIDIA GPU)",
       "inherits": "release",
-      "cacheVariables": { "QCSIM_ENABLE_CUDA": "ON", "CMAKE_CUDA_ARCHITECTURES": "native" }
+      "cacheVariables": { "QUBOLT_ENABLE_CUDA": "ON", "CMAKE_CUDA_ARCHITECTURES": "native" }
     }
   ],
   "buildPresets": [

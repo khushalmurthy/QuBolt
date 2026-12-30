@@ -1,10 +1,10 @@
-// Times whole circuits on qcsim's CUDA backend and on NVIDIA cuStateVec, unfused
-// and fused by qcsim into blocks of up to k = 2..5 qubits.
+// Times whole circuits on QuBolt's CUDA backend and on NVIDIA cuStateVec, unfused
+// and fused by QuBolt into blocks of up to k = 2..5 qubits.
 //
 // Usage: bench_custatevec [--qubits N] [--circuit random|qft]
 //                         [--precision complex64|complex128] [--self-test] [out.csv]
 //
-// Both libraries run the very same Circuit through qcsim::run(), in the same
+// Both libraries run the very same Circuit through qubolt::run(), in the same
 // precision. cuStateVec is only asked for custatevecApplyMatrix, so this compares
 // gate kernels and not cuStateVec's own fusion or special-case calls. An existing
 // out.csv is overwritten, so give each part of a split run its own file.
@@ -34,13 +34,13 @@
 
 #include "circuits.hpp"
 #include "common.hpp"
-#include "qcsim/circuit.hpp"
-#include "qcsim/cuda/statevector.hpp"
-#include "qcsim/passes/fusion.hpp"
+#include "qubolt/circuit.hpp"
+#include "qubolt/cuda/statevector.hpp"
+#include "qubolt/passes/fusion.hpp"
 
 namespace {
 
-using namespace qcsim::bench;
+using namespace qubolt::bench;
 
 constexpr int kDefaultQubits = 28;
 // Fusion goes up to 5 qubits. 32 is far more than one GPU holds today.
@@ -74,7 +74,7 @@ struct HandleDeleter {
   void operator()(custatevecHandle_t handle) const noexcept { custatevecDestroy(handle); }
 };
 using Handle = std::unique_ptr<std::remove_pointer_t<custatevecHandle_t>, HandleDeleter>;
-using DeviceBuffer = std::unique_ptr<void, qcsim::cuda::DeviceDeleter>;
+using DeviceBuffer = std::unique_ptr<void, qubolt::cuda::DeviceDeleter>;
 
 DeviceBuffer device_alloc(std::size_t bytes) {
   if (bytes == 0) return nullptr;
@@ -88,7 +88,7 @@ DeviceBuffer device_alloc(std::size_t bytes) {
   return DeviceBuffer(ptr);
 }
 
-// A cuStateVec state with the methods qcsim::run() needs. Every member owns its
+// A cuStateVec state with the methods qubolt::run() needs. Every member owns its
 // resource, so a constructor that throws partway releases what it already has.
 template <class Real>
 class CuStateVec {
@@ -130,21 +130,21 @@ class CuStateVec {
         "custatevecInitializeStateVector");
   }
 
-  void apply_1q(int k, const qcsim::Mat2& u) {
+  void apply_1q(int k, const qubolt::Mat2& u) {
     const auto matrix = to_precision(u);
     const std::int32_t target = k;
     apply(matrix.data(), &target, 1, nullptr, 0);
   }
 
-  void apply_controlled_1q(int control, int target, const qcsim::Mat2& u) {
+  void apply_controlled_1q(int control, int target, const qubolt::Mat2& u) {
     const auto matrix = to_precision(u);
     const std::int32_t targets = target;
     const std::int32_t controls = control;
     apply(matrix.data(), &targets, 1, &controls, 1);
   }
 
-  // As in qcsim, qubits[j] is bit j of the row-major matrix index.
-  void apply_matrix(const std::vector<int>& qubits, const std::vector<qcsim::cplx>& matrix) {
+  // As in QuBolt, qubits[j] is bit j of the row-major matrix index.
+  void apply_matrix(const std::vector<int>& qubits, const std::vector<qubolt::cplx>& matrix) {
     const std::vector<std::complex<Real>> converted(matrix.begin(), matrix.end());
     apply(converted.data(), qubits.data(), static_cast<std::uint32_t>(qubits.size()), nullptr, 0);
   }
@@ -157,7 +157,7 @@ class CuStateVec {
   }
 
  private:
-  static std::array<std::complex<Real>, 4> to_precision(const qcsim::Mat2& u) {
+  static std::array<std::complex<Real>, 4> to_precision(const qubolt::Mat2& u) {
     return {std::complex<Real>(u[0]), std::complex<Real>(u[1]), std::complex<Real>(u[2]),
             std::complex<Real>(u[3])};
   }
@@ -249,23 +249,23 @@ Difference compare(const std::vector<std::complex<Real>>& ours, const CuStateVec
 // Runs `prepare` and then a circuit on each library, both from |0...0>. `ours`
 // must be freshly made. The two circuits differ only in the self-test.
 template <class Real>
-Difference run_and_compare(qcsim::cuda::StateVector<Real>& ours, CuStateVec<Real>& theirs,
-                           const qcsim::Circuit& prepare, const qcsim::Circuit& our_circuit,
-                           const qcsim::Circuit& their_circuit) {
+Difference run_and_compare(qubolt::cuda::StateVector<Real>& ours, CuStateVec<Real>& theirs,
+                           const qubolt::Circuit& prepare, const qubolt::Circuit& our_circuit,
+                           const qubolt::Circuit& their_circuit) {
   theirs.reset();
-  qcsim::run(ours, prepare);
-  qcsim::run(theirs, prepare);
-  qcsim::run(ours, our_circuit);
-  qcsim::run(theirs, their_circuit);
+  qubolt::run(ours, prepare);
+  qubolt::run(theirs, prepare);
+  qubolt::run(ours, our_circuit);
+  qubolt::run(theirs, their_circuit);
   check(cudaDeviceSynchronize(), "cudaDeviceSynchronize");
   return compare(ours.amplitudes(), theirs);
 }
 
 // Without this layer the QFT check would be nearly empty: its controlled phases
 // do nothing on |0...0>.
-qcsim::Circuit preparation(int qubits) {
+qubolt::Circuit preparation(int qubits) {
   std::mt19937_64 rng(kCheckSeed);
-  qcsim::Circuit c;
+  qubolt::Circuit c;
   c.num_qubits = qubits;
   add_random_u3_layer(c, rng);
   return c;
@@ -289,7 +289,7 @@ struct Configuration {
   const char* name;
   int k;  // 0 = unfused
   std::size_t gates;
-  qcsim::Circuit circuit;
+  qubolt::Circuit circuit;
 };
 
 struct Timing {
@@ -334,7 +334,7 @@ bool bench_configuration(Report& report, const char* precision, CuStateVec<Real>
                          const Configuration& config) {
   const int qubits = theirs.num_qubits();
   const std::string label = config.k > 0 ? std::to_string(config.k) : "unfused";
-  qcsim::cuda::StateVector<Real> ours = make_state<Real>(qubits);
+  qubolt::cuda::StateVector<Real> ours = make_state<Real>(qubits);
   const Difference difference =
       run_and_compare(ours, theirs, preparation(qubits), config.circuit, config.circuit);
   if (!difference.passed()) {
@@ -349,8 +349,8 @@ bool bench_configuration(Report& report, const char* precision, CuStateVec<Real>
   // Gate cost does not depend on the amplitudes, so runs continue from the
   // previous state. The warm-up lets the GPU clocks recover from the slow host
   // comparison, and alternating the libraries spreads any drift over both.
-  const auto run_ours = [&] { qcsim::run(ours, config.circuit); };
-  const auto run_theirs = [&] { qcsim::run(theirs, config.circuit); };
+  const auto run_ours = [&] { qubolt::run(ours, config.circuit); };
+  const auto run_theirs = [&] { qubolt::run(theirs, config.circuit); };
   run_ns(run_ours, 1);
   run_ns(run_theirs, 1);
   std::array<double, kTimedRuns> our_ms{};
@@ -369,7 +369,7 @@ bool bench_configuration(Report& report, const char* precision, CuStateVec<Real>
   const Timing our_timing = summarize(our_ms);
   const Timing their_timing = summarize(their_ms);
 
-  write_row(report, "qcsim", precision, qubits, config, our_timing, difference, our_telemetry);
+  write_row(report, "qubolt", precision, qubits, config, our_timing, difference, our_telemetry);
   write_row(report, "custatevec", precision, qubits, config, their_timing, difference,
             their_telemetry);
   std::printf("%-8s %-10s %8s %6zu %6zu %11.1f %15.1f %8.2fx %11.2g %11.2g  %s | %s\n", config.name,
@@ -437,13 +437,13 @@ int run_benchmark(const Options& options) {
     const std::size_t gates = input.circuit.ops.size();
     configurations.push_back({input.name, 0, gates, input.circuit});
     for (int k = 2; k <= kMaxFusedQubits; ++k)
-      configurations.push_back({input.name, k, gates, qcsim::fuse(input.circuit, k)});
+      configurations.push_back({input.name, k, gates, qubolt::fuse(input.circuit, k)});
   }
 
   print_environment(report.info);
   std::printf("%-8s %-10s %8s %6s %6s %11s %15s %9s %11s %11s  %s\n", "circuit", "precision", "k",
-              "gates", "ops", "qcsim ms", "cuStateVec ms", "ratio", "infidelity", "max diff",
-              "SM MHz min/median, throttle: qcsim | cuStateVec");
+              "gates", "ops", "QuBolt ms", "cuStateVec ms", "ratio", "infidelity", "max diff",
+              "SM MHz min/median, throttle: QuBolt | cuStateVec");
   std::fflush(stdout);
 
   bool complete = true;
@@ -463,9 +463,9 @@ int run_benchmark(const Options& options) {
 // ---------------------------------------------------------------------------
 
 // The deliberate mistake: control and target exchanged in every controlled gate.
-qcsim::Circuit swap_controls(qcsim::Circuit circuit) {
-  for (qcsim::Operation& op : circuit.ops) {
-    qcsim::Gate* gate = std::get_if<qcsim::Gate>(&op);
+qubolt::Circuit swap_controls(qubolt::Circuit circuit) {
+  for (qubolt::Operation& op : circuit.ops) {
+    qubolt::Gate* gate = std::get_if<qubolt::Gate>(&op);
     if (gate && gate->control != -1) std::swap(gate->control, gate->target);
   }
   return circuit;
@@ -476,10 +476,10 @@ template <class Real>
 bool self_test(const char* precision, int qubits) {
   try {
     CuStateVec<Real> theirs(qubits);
-    const qcsim::Circuit prepare = preparation(qubits);
-    const qcsim::Circuit circuit = random_circuit(qubits);
-    const auto difference_with = [&](const qcsim::Circuit& their_circuit) {
-      qcsim::cuda::StateVector<Real> ours = make_state<Real>(qubits);
+    const qubolt::Circuit prepare = preparation(qubits);
+    const qubolt::Circuit circuit = random_circuit(qubits);
+    const auto difference_with = [&](const qubolt::Circuit& their_circuit) {
+      qubolt::cuda::StateVector<Real> ours = make_state<Real>(qubits);
       return run_and_compare(ours, theirs, prepare, circuit, their_circuit);
     };
 

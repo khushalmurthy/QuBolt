@@ -1,9 +1,9 @@
-#include "qcsim/gates.hpp"
+#include "qubolt/gates.hpp"
 
 #include <cmath>
 #include <numbers>
 
-namespace qcsim::gates {
+namespace qubolt::gates {
 
 namespace {
 constexpr double kInvSqrt2 = 1.0 / std::numbers::sqrt2;
@@ -46,4 +46,4 @@ Mat2 u3(double theta, double phi, double lambda) {
           std::polar(1.0, phi + lambda) * c};
 }
 
-}  // namespace qcsim::gates
+}  // namespace qubolt::gates

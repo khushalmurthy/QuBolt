@@ -1,4 +1,4 @@
-#include "qcsim/cuda/statevector.hpp"
+#include "qubolt/cuda/statevector.hpp"
 
 #include <cuda_runtime.h>
 #include <thrust/complex.h>
@@ -11,11 +11,11 @@
 #include <string>
 #include <type_traits>
 
-#include "qcsim/detail/checks.hpp"
-#include "qcsim/detail/index.hpp"
-#include "qcsim/detail/sampling.hpp"
+#include "qubolt/detail/checks.hpp"
+#include "qubolt/detail/index.hpp"
+#include "qubolt/detail/sampling.hpp"
 
-namespace qcsim::cuda {
+namespace qubolt::cuda {
 
 namespace {
 
@@ -358,4 +358,4 @@ std::vector<std::uint64_t> StateVector<Real>::sample(int shots, std::uint64_t se
 template class StateVector<float>;
 template class StateVector<double>;
 
-}  // namespace qcsim::cuda
+}  // namespace qubolt::cuda

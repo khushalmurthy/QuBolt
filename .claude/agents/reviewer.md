@@ -16,7 +16,7 @@ Read DESIGN.md, then check:
 
        cmake --preset asan && cmake --build --preset asan
        ctest --preset asan
-       cd tests/py && QCSIM_RUN="$PWD/../../build/asan/tools/qcsim_run" uv run pytest -q
+       cd tests/py && QUBOLT_RUN="$PWD/../../build/asan/tools/qubolt_run" uv run pytest -q
 
 5. Missing tests: changed behavior that no test exercises.
 

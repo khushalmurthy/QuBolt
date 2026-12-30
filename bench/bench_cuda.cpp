@@ -29,12 +29,12 @@
 
 #include "circuits.hpp"
 #include "common.hpp"
-#include "qcsim/cuda/statevector.hpp"
-#include "qcsim/gates.hpp"
+#include "qubolt/cuda/statevector.hpp"
+#include "qubolt/gates.hpp"
 
 namespace {
 
-using namespace qcsim::bench;
+using namespace qubolt::bench;
 
 // The same launch geometry and grid-stride loop as the library kernels
 // (src/cuda/statevector.cu), so that the reference differs from a gate only in
@@ -185,9 +185,9 @@ std::vector<Row> run_config(const char* precision, int qubits, const GpuSampler&
     });
   }
 
-  qcsim::cuda::StateVector<Real> state = make_state<Real>(qubits);
+  qubolt::cuda::StateVector<Real> state = make_state<Real>(qubits);
   // Dense and complex, so no term of the 2x2 product is trivially zero or real.
-  const qcsim::Mat2 u = qcsim::gates::u3(0.7, 1.1, 1.9);
+  const qubolt::Mat2 u = qubolt::gates::u3(0.7, 1.1, 1.9);
 
   // Every amplitude is read and written.
   for (int target = 0; target < qubits; ++target)
@@ -211,7 +211,7 @@ std::vector<Row> run_config(const char* precision, int qubits, const GpuSampler&
 
   // One gate per matrix size, so that a slow size shows without a whole circuit.
   for (int k = 1; k <= kMaxMatrixQubits; ++k) {
-    const std::vector<qcsim::cplx> matrix = dense_unitary(k);
+    const std::vector<qubolt::cplx> matrix = dense_unitary(k);
     for (const std::vector<int>& targets : target_sets(qubits, k))
       add(
           "apply_matrix", -1, -1, 2 * state_bytes, [&] { state.apply_matrix(targets, matrix); },
@@ -295,9 +295,9 @@ int check_sampler() {
   bool ok = true;
   // Short launches, where a delay would show most, then long ones.
   for (const auto& [qubits, k] : {std::pair{20, 1}, std::pair{24, 1}, std::pair{28, 5}}) {
-    qcsim::cuda::StateVector<float> state = make_state<float>(qubits);
+    qubolt::cuda::StateVector<float> state = make_state<float>(qubits);
     const std::vector<int> targets = target_sets(qubits, k)[1];
-    const std::vector<qcsim::cplx> matrix = dense_unitary(k);
+    const std::vector<qubolt::cplx> matrix = dense_unitary(k);
     const std::string name =
         std::to_string(qubits) + " qubits, k=" + std::to_string(k) + " complex64:";
     ok &= sampler_is_harmless(name.c_str(), sampler, [&] { state.apply_matrix(targets, matrix); });

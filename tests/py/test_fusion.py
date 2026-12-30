@@ -1,8 +1,8 @@
 """Differential test: fused circuits on the CPU backend vs Qiskit Statevector.
 
-qcsim_run cannot fuse, so this uses the test driver qcsim_fuse_run
-(tests/cpp/fuse_run.cpp), found next to qcsim_run in the same build or set with
-QCSIM_FUSE_RUN. CPU only. Matrices come from Qiskit, including UnitaryGate, which
+qubolt_run cannot fuse, so this uses the test driver qubolt_fuse_run
+(tests/cpp/fuse_run.cpp), found next to qubolt_run in the same build or set with
+QUBOLT_FUSE_RUN. CPU only. Matrices come from Qiskit, including UnitaryGate, which
 also checks the bit order of multi-qubit matrices against Qiskit.
 """
 
@@ -22,11 +22,11 @@ NORM_TOL = 1e-10
 
 
 @pytest.fixture(scope="module")
-def fuse_run(qcsim_run) -> Path:
-    default = qcsim_run.resolve().parents[1] / "tests" / "cpp" / "qcsim_fuse_run"
-    path = Path(os.environ.get("QCSIM_FUSE_RUN", default))
+def fuse_run(qubolt_run) -> Path:
+    default = qubolt_run.resolve().parents[1] / "tests" / "cpp" / "qubolt_fuse_run"
+    path = Path(os.environ.get("QUBOLT_FUSE_RUN", default))
     if not path.is_file() or not os.access(path, os.X_OK):
-        pytest.fail(f"qcsim_fuse_run not found at {path}; build it or set QCSIM_FUSE_RUN")
+        pytest.fail(f"qubolt_fuse_run not found at {path}; build it or set QUBOLT_FUSE_RUN")
     return path
 
 
@@ -35,7 +35,7 @@ def entries(matrix: np.ndarray) -> str:
 
 
 def random_circuit(seed: int) -> tuple[QuantumCircuit, str]:
-    """Builds the same random circuit for Qiskit and for qcsim_fuse_run."""
+    """Builds the same random circuit for Qiskit and for qubolt_fuse_run."""
     rng = np.random.default_rng(seed)
     n = 1 + seed % 8
     qc = QuantumCircuit(n)

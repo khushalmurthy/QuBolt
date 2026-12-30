@@ -18,13 +18,13 @@
 
 #include "circuits.hpp"
 #include "common.hpp"
-#include "qcsim/circuit.hpp"
-#include "qcsim/cuda/statevector.hpp"
-#include "qcsim/passes/fusion.hpp"
+#include "qubolt/circuit.hpp"
+#include "qubolt/cuda/statevector.hpp"
+#include "qubolt/passes/fusion.hpp"
 
 namespace {
 
-using namespace qcsim::bench;
+using namespace qubolt::bench;
 
 constexpr int kQubits = 28;
 constexpr int kMaxFusedQubits = 5;
@@ -33,11 +33,11 @@ constexpr int kWarmupRuns = 1;
 constexpr int kTimedRuns = 5;
 
 template <class Real>
-double median_circuit_ms(qcsim::cuda::StateVector<Real>& state, const qcsim::Circuit& circuit,
+double median_circuit_ms(qubolt::cuda::StateVector<Real>& state, const qubolt::Circuit& circuit,
                          const GpuSampler& sampler, Telemetry& telemetry) {
   // Gate cost does not depend on the amplitudes, so runs continue from the
   // previous state instead of resetting it.
-  const auto launch = [&] { qcsim::run(state, circuit); };
+  const auto launch = [&] { qubolt::run(state, circuit); };
   for (int i = 0; i < kWarmupRuns; ++i) run_ns(launch, 1);
   std::vector<double> times(kTimedRuns);
   {
@@ -52,19 +52,19 @@ double median_circuit_ms(qcsim::cuda::StateVector<Real>& state, const qcsim::Cir
 // max_fused_qubits 0 means unfused.
 template <class Real>
 void bench_circuit(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sampler,
-                   const char* precision, qcsim::cuda::StateVector<Real>& state,
+                   const char* precision, qubolt::cuda::StateVector<Real>& state,
                    const NamedCircuit& input) {
   double unfused_ms = 0;
   for (int k = 0; k <= kMaxFusedQubits; ++k) {
     double fusion_ms = 0;
-    qcsim::Circuit fused;
+    qubolt::Circuit fused;
     if (k > 0) {
       const auto start = std::chrono::steady_clock::now();
-      fused = qcsim::fuse(input.circuit, k);
+      fused = qubolt::fuse(input.circuit, k);
       const auto stop = std::chrono::steady_clock::now();
       fusion_ms = std::chrono::duration<double, std::milli>(stop - start).count();
     }
-    const qcsim::Circuit& circuit = k > 0 ? fused : input.circuit;
+    const qubolt::Circuit& circuit = k > 0 ? fused : input.circuit;
     Telemetry telemetry;
     const double ms = median_circuit_ms(state, circuit, sampler, telemetry);
     if (k == 0) unfused_ms = ms;
@@ -90,7 +90,7 @@ template <class Real>
 bool bench(std::ofstream& csv, const GpuInfo& info, const GpuSampler& sampler,
            const char* precision, const std::vector<NamedCircuit>& circuits) {
   try {
-    qcsim::cuda::StateVector<Real> state = make_state<Real>(kQubits);
+    qubolt::cuda::StateVector<Real> state = make_state<Real>(kQubits);
     for (const NamedCircuit& c : circuits) bench_circuit(csv, info, sampler, precision, state, c);
     return true;
   } catch (const OutOfMemory& e) {

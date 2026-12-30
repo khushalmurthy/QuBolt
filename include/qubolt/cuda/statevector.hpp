@@ -10,9 +10,9 @@
 #include <type_traits>
 #include <vector>
 
-#include "qcsim/gates.hpp"
+#include "qubolt/gates.hpp"
 
-namespace qcsim::cuda {
+namespace qubolt::cuda {
 
 /// Any GPU failure: a failed runtime call, not enough memory, or no device.
 /// Also thrown when a moved-from StateVector is used.
@@ -27,7 +27,7 @@ struct DeviceDeleter {
 };
 
 /// Dense statevector held in GPU memory, with the same qubit ordering and
-/// argument errors as qcsim::StateVector. Real is float or double.
+/// argument errors as qubolt::StateVector. Real is float or double.
 template <class Real>
 class StateVector {
   static_assert(std::is_same_v<Real, float> || std::is_same_v<Real, double>,
@@ -73,4 +73,4 @@ class StateVector {
   std::unique_ptr<void, DeviceDeleter> amps_;  // device pointer
 };
 
-}  // namespace qcsim::cuda
+}  // namespace qubolt::cuda

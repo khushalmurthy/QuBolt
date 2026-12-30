@@ -1,5 +1,5 @@
 // CUDA backend vs the CPU backend on the same seeded circuits. Built only with
-// QCSIM_ENABLE_CUDA=ON. Without a usable GPU every test here fails; none skips.
+// QUBOLT_ENABLE_CUDA=ON. Without a usable GPU every test here fails; none skips.
 
 #include <algorithm>
 #include <cmath>
@@ -19,27 +19,27 @@
 #include <gtest/gtest.h>
 
 #include "circuits.hpp"
-#include "qcsim/circuit.hpp"
-#include "qcsim/cuda/statevector.hpp"
-#include "qcsim/gates.hpp"
-#include "qcsim/passes/fusion.hpp"
-#include "qcsim/statevector.hpp"
+#include "qubolt/circuit.hpp"
+#include "qubolt/cuda/statevector.hpp"
+#include "qubolt/gates.hpp"
+#include "qubolt/passes/fusion.hpp"
+#include "qubolt/statevector.hpp"
 
 namespace {
 
-namespace g = qcsim::gates;
-using qcsim_test::Circuit;
-using qcsim_test::describe;
-using qcsim_test::describe_qubits;
-using qcsim_test::entangled_circuit;
-using qcsim_test::mixed_circuit;
-using qcsim_test::Op;
-using qcsim_test::qubit_choices;
-using qcsim_test::random_circuit;
-using qcsim_test::random_u3;
-using qcsim_test::random_unitary;
-using qcsim_test::to_ir;
-using qcsim_test::vectors_match;
+namespace g = qubolt::gates;
+using qubolt_test::Circuit;
+using qubolt_test::describe;
+using qubolt_test::describe_qubits;
+using qubolt_test::entangled_circuit;
+using qubolt_test::mixed_circuit;
+using qubolt_test::Op;
+using qubolt_test::qubit_choices;
+using qubolt_test::random_circuit;
+using qubolt_test::random_u3;
+using qubolt_test::random_unitary;
+using qubolt_test::to_ir;
+using qubolt_test::vectors_match;
 
 template <class State>
 void run_ops(State& sv, const Circuit& circuit) {
@@ -57,8 +57,8 @@ constexpr double tolerance() {
 }
 
 template <class Real>
-::testing::AssertionResult amplitudes_match(const qcsim::cuda::StateVector<Real>& got_sv,
-                                            const qcsim::StateVector& want_sv) {
+::testing::AssertionResult amplitudes_match(const qubolt::cuda::StateVector<Real>& got_sv,
+                                            const qubolt::StateVector& want_sv) {
   return vectors_match(got_sv.amplitudes(), want_sv.amplitudes(), tolerance<Real>());
 }
 
@@ -115,7 +115,7 @@ double sum(const std::vector<double>& v) {
 template <class Real>
 class CudaStateVectorTest : public ::testing::Test {
  protected:
-  void SetUp() override { ASSERT_NO_THROW(qcsim::cuda::StateVector<Real>{1}); }
+  void SetUp() override { ASSERT_NO_THROW(qubolt::cuda::StateVector<Real>{1}); }
 };
 
 using Reals = ::testing::Types<float, double>;
@@ -123,9 +123,9 @@ TYPED_TEST_SUITE(CudaStateVectorTest, Reals);
 
 TYPED_TEST(CudaStateVectorTest, InitialState) {
   for (int n = 0; n <= 10; ++n) {
-    const qcsim::cuda::StateVector<TypeParam> got(n);
+    const qubolt::cuda::StateVector<TypeParam> got(n);
     EXPECT_EQ(got.num_qubits(), n);
-    EXPECT_TRUE(amplitudes_match(got, qcsim::StateVector(n))) << "n = " << n;
+    EXPECT_TRUE(amplitudes_match(got, qubolt::StateVector(n))) << "n = " << n;
   }
 }
 
@@ -138,8 +138,8 @@ TYPED_TEST(CudaStateVectorTest, EveryTargetOnEntangledState) {
       Circuit circuit = entangled_circuit(n, rng);
       circuit.push_back(random_u3(rng, -1, k));
 
-      qcsim::cuda::StateVector<TypeParam> got(n);
-      qcsim::StateVector want(n);
+      qubolt::cuda::StateVector<TypeParam> got(n);
+      qubolt::StateVector want(n);
       run_ops(got, circuit);
       run_ops(want, circuit);
       ASSERT_TRUE(amplitudes_match(got, want))
@@ -160,8 +160,8 @@ TYPED_TEST(CudaStateVectorTest, EveryControlTargetPairOnEntangledState) {
         Circuit circuit = entangled_circuit(n, rng);
         circuit.push_back(random_u3(rng, control, target));
 
-        qcsim::cuda::StateVector<TypeParam> got(n);
-        qcsim::StateVector want(n);
+        qubolt::cuda::StateVector<TypeParam> got(n);
+        qubolt::StateVector want(n);
         run_ops(got, circuit);
         run_ops(want, circuit);
         ASSERT_TRUE(amplitudes_match(got, want))
@@ -177,8 +177,8 @@ TYPED_TEST(CudaStateVectorTest, RandomCircuits) {
     const int n = 1 + static_cast<int>(seed % 10);
     const Circuit circuit = random_circuit(n, 60, rng);
 
-    qcsim::cuda::StateVector<TypeParam> got(n);
-    qcsim::StateVector want(n);
+    qubolt::cuda::StateVector<TypeParam> got(n);
+    qubolt::StateVector want(n);
     run_ops(got, circuit);
     run_ops(want, circuit);
     ASSERT_TRUE(amplitudes_match(got, want))
@@ -215,8 +215,8 @@ TYPED_TEST(CudaStateVectorTest, TwentyThreeQubitsWrapGridAndCrossProbabilityChun
     circuit.push_back(random_u3(rng, control, target));
   SCOPED_TRACE(::testing::Message() << "seed " << kSeed << "\n" << describe(circuit));
 
-  qcsim::cuda::StateVector<TypeParam> got(n);
-  qcsim::StateVector want(n);
+  qubolt::cuda::StateVector<TypeParam> got(n);
+  qubolt::StateVector want(n);
   run_ops(got, circuit);
   run_ops(want, circuit);
   ASSERT_TRUE(amplitudes_match(got, want));
@@ -255,7 +255,7 @@ TYPED_TEST(CudaStateVectorTest, SampleDistribution) {
   constexpr std::uint64_t kSeed = 20260101;
   for (const bool flip_q1 : {false, true}) {
     SCOPED_TRACE(::testing::Message() << "seed " << kSeed << ", flip_q1 " << flip_q1);
-    qcsim::cuda::StateVector<TypeParam> sv(3);
+    qubolt::cuda::StateVector<TypeParam> sv(3);
     prepare_sampling_state(sv, flip_q1);
     const std::vector<double> want =
         flip_q1 ? std::vector<double>{0.0, 0.0, 0.48, 0.12, 0.0, 0.0, 0.32, 0.08}
@@ -268,9 +268,9 @@ TYPED_TEST(CudaStateVectorTest, SampleDistribution) {
 
 TYPED_TEST(CudaStateVectorTest, SampleSeeds) {
   constexpr int kShots = 1000;
-  qcsim::cuda::StateVector<TypeParam> sv(3);
+  qubolt::cuda::StateVector<TypeParam> sv(3);
   prepare_sampling_state(sv, false);
-  qcsim::cuda::StateVector<TypeParam> twin(3);
+  qubolt::cuda::StateVector<TypeParam> twin(3);
   prepare_sampling_state(twin, false);
 
   const auto first = sv.sample(kShots, 7);
@@ -280,7 +280,7 @@ TYPED_TEST(CudaStateVectorTest, SampleSeeds) {
 }
 
 TYPED_TEST(CudaStateVectorTest, ShotCounts) {
-  const qcsim::cuda::StateVector<TypeParam> sv(2);
+  const qubolt::cuda::StateVector<TypeParam> sv(2);
   EXPECT_TRUE(sv.sample(0, 7).empty());
   EXPECT_THROW(sv.sample(-1, 7), std::invalid_argument);
   EXPECT_THROW(sv.sample(std::numeric_limits<int>::min(), 7), std::invalid_argument);
@@ -291,7 +291,7 @@ TYPED_TEST(CudaStateVectorTest, NormAfterDeepCircuit) {
   for (std::uint64_t seed = 500; seed < 505; ++seed) {
     std::mt19937_64 rng(seed);
     const Circuit circuit = random_circuit(n, 200, rng);
-    qcsim::cuda::StateVector<TypeParam> sv(n);
+    qubolt::cuda::StateVector<TypeParam> sv(n);
     run_ops(sv, circuit);
     EXPECT_NEAR(sum(sv.probabilities()), 1.0, 1e-5) << "seed " << seed << "\n" << describe(circuit);
   }
@@ -305,9 +305,9 @@ TYPED_TEST(CudaStateVectorTest, SampleIsUnbiasedWhenNormIsNotOne) {
   constexpr std::uint64_t kSeed = 99;
   for (const double scale : {0.9, 1.1}) {
     SCOPED_TRACE(::testing::Message() << "seed " << kSeed << ", scale " << scale);
-    qcsim::cuda::StateVector<TypeParam> sv(3);
+    qubolt::cuda::StateVector<TypeParam> sv(3);
     prepare_sampling_state(sv, false);
-    sv.apply_1q(1, qcsim::Mat2{scale, 0.0, 0.0, scale});
+    sv.apply_1q(1, qubolt::Mat2{scale, 0.0, 0.0, scale});
     EXPECT_NEAR(sum(sv.probabilities()), scale * scale, 1e-5);
     expect_distribution(sv.sample(kShots, kSeed),
                         {0.48, 0.12, 0.0, 0.0, 0.32, 0.08, 0.0, 0.0});
@@ -322,7 +322,7 @@ TYPED_TEST(CudaStateVectorTest, SampleAfterAccumulatedDrift) {
   constexpr int kShots = 1'000'000;
   constexpr std::uint64_t kSeed = 4242;
   std::mt19937_64 rng(kSeed);
-  qcsim::cuda::StateVector<TypeParam> sv(3);
+  qubolt::cuda::StateVector<TypeParam> sv(3);
   prepare_sampling_state(sv, false);
   for (int i = 0; i < 20000; ++i) sv.apply_1q(1, g::H);  // even count: identity
   SCOPED_TRACE(::testing::Message() << "seed " << kSeed);
@@ -334,7 +334,7 @@ TYPED_TEST(CudaStateVectorTest, SampleAfterAccumulatedDrift) {
 }
 
 TYPED_TEST(CudaStateVectorTest, InvalidQubitCount) {
-  using Sv = qcsim::cuda::StateVector<TypeParam>;
+  using Sv = qubolt::cuda::StateVector<TypeParam>;
   EXPECT_THROW(Sv{-1}, std::invalid_argument);
   EXPECT_THROW(Sv{std::numeric_limits<int>::min()}, std::invalid_argument);
   EXPECT_THROW(Sv{64}, std::invalid_argument);
@@ -345,20 +345,20 @@ TYPED_TEST(CudaStateVectorTest, InvalidQubitCount) {
 TYPED_TEST(CudaStateVectorTest, TooLargeForGpuMemoryThrowsError) {
   // 2^45 amplitudes pass the range check but need at least 256 TiB.
   try {
-    const qcsim::cuda::StateVector<TypeParam> sv(45);
+    const qubolt::cuda::StateVector<TypeParam> sv(45);
     FAIL() << "allocation of 45 qubits succeeded";
-  } catch (const qcsim::cuda::Error& e) {
+  } catch (const qubolt::cuda::Error& e) {
     EXPECT_NE(std::string(e.what()).find("not enough GPU memory"), std::string::npos) << e.what();
   }
   // The failure must not poison later calls.
-  qcsim::cuda::StateVector<TypeParam> sv(2);
+  qubolt::cuda::StateVector<TypeParam> sv(2);
   EXPECT_NO_THROW(sv.apply_1q(0, g::H));
 }
 
 TYPED_TEST(CudaStateVectorTest, InvalidGateQubits) {
   for (const int n : {0, 1, 3}) {
     SCOPED_TRACE(::testing::Message() << "n = " << n);
-    qcsim::cuda::StateVector<TypeParam> sv(n);
+    qubolt::cuda::StateVector<TypeParam> sv(n);
     EXPECT_THROW(sv.apply_1q(-1, g::X), std::invalid_argument);
     EXPECT_THROW(sv.apply_1q(n, g::X), std::invalid_argument);
     EXPECT_THROW(sv.apply_controlled_1q(-1, 0, g::X), std::invalid_argument);
@@ -368,7 +368,7 @@ TYPED_TEST(CudaStateVectorTest, InvalidGateQubits) {
     for (int q = 0; q < n; ++q)
       EXPECT_THROW(sv.apply_controlled_1q(q, q, g::X), std::invalid_argument) << "qubit " << q;
     // Rejected calls leave the state untouched.
-    EXPECT_TRUE(amplitudes_match(sv, qcsim::StateVector(n)));
+    EXPECT_TRUE(amplitudes_match(sv, qubolt::StateVector(n)));
   }
 }
 
@@ -380,9 +380,9 @@ TYPED_TEST(CudaStateVectorTest, ApplyMatrixMatchesCpu) {
       std::mt19937_64 rng(seed);
       const Circuit prep = entangled_circuit(n, rng);
       for (const std::vector<int>& qubits : qubit_choices(n, k, rng)) {
-        const std::vector<qcsim::cplx> matrix = random_unitary(k, rng);
-        qcsim::cuda::StateVector<TypeParam> got(n);
-        qcsim::StateVector want(n);
+        const std::vector<qubolt::cplx> matrix = random_unitary(k, rng);
+        qubolt::cuda::StateVector<TypeParam> got(n);
+        qubolt::StateVector want(n);
         run_ops(got, prep);
         run_ops(want, prep);
         got.apply_matrix(qubits, matrix);
@@ -400,18 +400,18 @@ TYPED_TEST(CudaStateVectorTest, FusedMatchesUnfusedAndCpu) {
     std::mt19937_64 rng(seed);
     const int n = 1 + static_cast<int>(seed % 10);
     std::string description;
-    const qcsim::Circuit circuit = mixed_circuit(n, 60, rng, description);
+    const qubolt::Circuit circuit = mixed_circuit(n, 60, rng, description);
 
-    qcsim::StateVector cpu(n);
-    qcsim::run(cpu, circuit);
-    qcsim::cuda::StateVector<TypeParam> unfused(n);
-    qcsim::run(unfused, circuit);
+    qubolt::StateVector cpu(n);
+    qubolt::run(cpu, circuit);
+    qubolt::cuda::StateVector<TypeParam> unfused(n);
+    qubolt::run(unfused, circuit);
     ASSERT_TRUE(amplitudes_match(unfused, cpu))
         << "unfused, seed " << seed << ", n " << n << "\n" << description;
 
     for (int k = 1; k <= 5; ++k) {
-      qcsim::cuda::StateVector<TypeParam> fused(n);
-      qcsim::run(fused, qcsim::fuse(circuit, k));
+      qubolt::cuda::StateVector<TypeParam> fused(n);
+      qubolt::run(fused, qubolt::fuse(circuit, k));
       ASSERT_TRUE(amplitudes_match(fused, cpu))
           << "vs cpu, seed " << seed << ", n " << n << ", max_qubits " << k << "\n"
           << description;
@@ -478,31 +478,31 @@ TYPED_TEST(CudaStateVectorTest, TwentySixQubitFusedMatchesUnfused) {
     SCOPED_TRACE(::testing::Message() << "seed " << kSeed << ", " << describe_qubits(qubits)
                                       << "\nprep:\n" << describe(prep) << "block:\n"
                                       << describe(block));
-    const qcsim::Circuit fused = qcsim::fuse(to_ir(n, block), k);
+    const qubolt::Circuit fused = qubolt::fuse(to_ir(n, block), k);
     ASSERT_EQ(fused.ops.size(), 1u);
     if (k > 1) {
-      const auto* gate = std::get_if<qcsim::MatrixGate>(&fused.ops.front());
+      const auto* gate = std::get_if<qubolt::MatrixGate>(&fused.ops.front());
       ASSERT_NE(gate, nullptr);
       ASSERT_EQ(gate->qubits.size(), qubits.size());
     }
 
     std::vector<std::complex<TypeParam>> want;
     {
-      qcsim::cuda::StateVector<TypeParam> sv(n);
+      qubolt::cuda::StateVector<TypeParam> sv(n);
       run_ops(sv, prep);
       run_ops(sv, block);
       want = sv.amplitudes();
     }
     std::vector<std::complex<TypeParam>> got;
     {
-      qcsim::cuda::StateVector<TypeParam> sv(n);
+      qubolt::cuda::StateVector<TypeParam> sv(n);
       run_ops(sv, prep);
       if (k == 1) {
         // fuse() emits a Gate for one qubit, so call apply_matrix directly.
-        const auto& u = std::get<qcsim::Gate>(fused.ops.front()).u;
+        const auto& u = std::get<qubolt::Gate>(fused.ops.front()).u;
         sv.apply_matrix(qubits, {u.begin(), u.end()});
       } else {
-        qcsim::run(sv, fused);
+        qubolt::run(sv, fused);
       }
       got = sv.amplitudes();
     }
@@ -521,13 +521,13 @@ TYPED_TEST(CudaStateVectorTest, ApplyMatrixInvalidArguments) {
   constexpr std::uint64_t kSeed = 77;
   std::mt19937_64 rng(kSeed);
   const Circuit prep = entangled_circuit(n, rng);
-  qcsim::cuda::StateVector<TypeParam> sv(n);
+  qubolt::cuda::StateVector<TypeParam> sv(n);
   run_ops(sv, prep);
   const auto before = sv.amplitudes();
   SCOPED_TRACE(::testing::Message() << "seed " << kSeed);
 
   const auto rejects = [&sv](const std::vector<int>& qubits, std::size_t size) {
-    EXPECT_THROW(sv.apply_matrix(qubits, std::vector<qcsim::cplx>(size, 1.0)),
+    EXPECT_THROW(sv.apply_matrix(qubits, std::vector<qubolt::cplx>(size, 1.0)),
                  std::invalid_argument)
         << describe_qubits(qubits) << ", matrix size " << size;
   };
@@ -545,7 +545,7 @@ TYPED_TEST(CudaStateVectorTest, ApplyMatrixInvalidArguments) {
 }
 
 TYPED_TEST(CudaStateVectorTest, MoveTransfersStateAndSourceThrows) {
-  using Sv = qcsim::cuda::StateVector<TypeParam>;
+  using Sv = qubolt::cuda::StateVector<TypeParam>;
   static_assert(!std::is_copy_constructible_v<Sv> && !std::is_copy_assignable_v<Sv>);
   static_assert(std::is_nothrow_move_constructible_v<Sv> && std::is_nothrow_move_assignable_v<Sv>);
 
@@ -553,16 +553,16 @@ TYPED_TEST(CudaStateVectorTest, MoveTransfersStateAndSourceThrows) {
   std::mt19937_64 rng(kSeed);
   const Circuit circuit = entangled_circuit(4, rng);
   SCOPED_TRACE(::testing::Message() << "seed " << kSeed << "\n" << describe(circuit));
-  qcsim::StateVector want(4);
+  qubolt::StateVector want(4);
   run_ops(want, circuit);
 
   const auto expect_moved_from = [](Sv& sv) {
-    EXPECT_THROW(sv.amplitudes(), qcsim::cuda::Error);
-    EXPECT_THROW(sv.apply_1q(0, g::X), qcsim::cuda::Error);
-    EXPECT_THROW(sv.apply_controlled_1q(0, 1, g::X), qcsim::cuda::Error);
-    EXPECT_THROW(sv.apply_matrix({0}, {1.0, 0.0, 0.0, 1.0}), qcsim::cuda::Error);
-    EXPECT_THROW(sv.probabilities(), qcsim::cuda::Error);
-    EXPECT_THROW(sv.sample(1, 7), qcsim::cuda::Error);
+    EXPECT_THROW(sv.amplitudes(), qubolt::cuda::Error);
+    EXPECT_THROW(sv.apply_1q(0, g::X), qubolt::cuda::Error);
+    EXPECT_THROW(sv.apply_controlled_1q(0, 1, g::X), qubolt::cuda::Error);
+    EXPECT_THROW(sv.apply_matrix({0}, {1.0, 0.0, 0.0, 1.0}), qubolt::cuda::Error);
+    EXPECT_THROW(sv.probabilities(), qubolt::cuda::Error);
+    EXPECT_THROW(sv.sample(1, 7), qubolt::cuda::Error);
   };
 
   Sv source(4);

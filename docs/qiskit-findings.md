@@ -14,7 +14,7 @@ December 2026.
 3. Undo any final reordering of the qubits that Qiskit reports.
 4. Put the same random gate on every qubit in front of both circuits, after compiling, so
    Qiskit never sees it.
-5. Simulate both with qcsim and compare the states.
+5. Simulate both with QuBolt and compare the states.
 
 | Category | Infidelity (1 - fidelity) or norm error |
 | --- | --- |
@@ -22,7 +22,7 @@ December 2026.
 | Precision loss | above 1e-10, up to 1e-6 |
 | Wrong result | above 1e-6, or not a number |
 
-Because qcsim shares no code with Qiskit, it is an independent check.
+Because QuBolt shares no code with Qiskit, it is an independent check.
 
 ## Results
 

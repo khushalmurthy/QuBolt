@@ -1,6 +1,6 @@
 // Test driver for tests/py/test_fusion.py: fuses a circuit and runs it on the CPU.
 //
-// Usage: qcsim_fuse_run MAX_QUBITS < circuit
+// Usage: qubolt_fuse_run MAX_QUBITS < circuit
 //
 // Input: "qubits N", then one operation per line, matrices as "re im" pairs:
 //   g CONTROL TARGET <4 pairs>       (CONTROL = -1 if uncontrolled)
@@ -15,13 +15,13 @@
 #include <string>
 #include <vector>
 
-#include "qcsim/circuit.hpp"
-#include "qcsim/passes/fusion.hpp"
-#include "qcsim/statevector.hpp"
+#include "qubolt/circuit.hpp"
+#include "qubolt/passes/fusion.hpp"
+#include "qubolt/statevector.hpp"
 
 namespace {
 
-qcsim::cplx read_entry() {
+qubolt::cplx read_entry() {
   double re = 0.0;
   double im = 0.0;
   if (!(std::cin >> re >> im)) throw std::runtime_error("missing matrix entry");
@@ -32,21 +32,21 @@ qcsim::cplx read_entry() {
 
 int main(int argc, char** argv) {
   try {
-    if (argc != 2) throw std::runtime_error("usage: qcsim_fuse_run MAX_QUBITS");
+    if (argc != 2) throw std::runtime_error("usage: qubolt_fuse_run MAX_QUBITS");
     std::string word;
-    qcsim::Circuit circuit;
+    qubolt::Circuit circuit;
     if (!(std::cin >> word >> circuit.num_qubits) || word != "qubits")
       throw std::runtime_error("expected 'qubits N'");
     while (std::cin >> word) {
       if (word == "g") {
-        qcsim::Gate gate;
+        qubolt::Gate gate;
         std::cin >> gate.control >> gate.target;
         for (auto& z : gate.u) z = read_entry();
         circuit.ops.push_back(gate);
       } else if (word == "m") {
         int k = 0;
         if (!(std::cin >> k) || k < 1 || k > 5) throw std::runtime_error("bad matrix width");
-        qcsim::MatrixGate gate;
+        qubolt::MatrixGate gate;
         gate.qubits.resize(static_cast<std::size_t>(k));
         for (int& q : gate.qubits) std::cin >> q;
         gate.matrix.resize(std::size_t{1} << (2 * k));
@@ -57,14 +57,14 @@ int main(int argc, char** argv) {
       }
     }
 
-    const qcsim::Circuit fused = qcsim::fuse(circuit, std::stoi(argv[1]));
-    qcsim::StateVector sv(fused.num_qubits);
-    qcsim::run(sv, fused);
+    const qubolt::Circuit fused = qubolt::fuse(circuit, std::stoi(argv[1]));
+    qubolt::StateVector sv(fused.num_qubits);
+    qubolt::run(sv, fused);
     std::printf("ops %zu\n", fused.ops.size());
     for (const auto& a : sv.amplitudes()) std::printf("%.17g %.17g\n", a.real(), a.imag());
     return 0;
   } catch (const std::exception& e) {
-    std::cerr << "qcsim_fuse_run: " << e.what() << '\n';
+    std::cerr << "qubolt_fuse_run: " << e.what() << '\n';
     return 1;
   }
 }
