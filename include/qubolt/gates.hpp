@@ -3,7 +3,7 @@
 #include <array>
 #include <complex>
 
-namespace qcsim {
+namespace qubolt {
 
 using cplx = std::complex<double>;
 
@@ -31,4 +31,4 @@ Mat2 rz(double theta);
 Mat2 u3(double theta, double phi, double lambda);
 
 }  // namespace gates
-}  // namespace qcsim
+}  // namespace qubolt

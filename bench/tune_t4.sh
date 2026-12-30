@@ -121,7 +121,7 @@ check_sampler() {
 }
 
 build_benchmarks() {
-  cmake --preset cuda-release -B "$build" -DQCSIM_BUILD_TESTS=OFF -DQCSIM_BUILD_TOOLS=OFF \
+  cmake --preset cuda-release -B "$build" -DQUBOLT_BUILD_TESTS=OFF -DQUBOLT_BUILD_TOOLS=OFF \
     >"$out/build.log" 2>&1 || return 1
   cmake --build "$build" --target bench_cuda >>"$out/build.log" 2>&1
 }

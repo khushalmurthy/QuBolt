@@ -10,13 +10,13 @@
 
 #include <gtest/gtest.h>
 
-#include "qcsim/gates.hpp"
-#include "qcsim/statevector.hpp"
+#include "qubolt/gates.hpp"
+#include "qubolt/statevector.hpp"
 
 namespace {
 
-using qcsim::StateVector;
-namespace g = qcsim::gates;
+using qubolt::StateVector;
+namespace g = qubolt::gates;
 
 constexpr double kTol = 1e-12;
 const double kInvSqrt2 = 1.0 / std::sqrt(2.0);
@@ -46,7 +46,7 @@ StateVector sampling_state(bool flip_q1) {
 }
 
 // Element by element, so a global phase (invisible to fidelity) still fails.
-void expect_mat(const qcsim::Mat2& got, const qcsim::Mat2& want) {
+void expect_mat(const qubolt::Mat2& got, const qubolt::Mat2& want) {
   for (std::size_t i = 0; i < want.size(); ++i) {
     SCOPED_TRACE(::testing::Message() << "element " << i);
     expect_amp(got[i], want[i]);
@@ -295,7 +295,7 @@ TEST(Sample, CountsFollowProbabilitiesWhenNormIsNotOne) {
   for (const double s : {0.9, 1.1}) {
     SCOPED_TRACE(::testing::Message() << "seed " << kSeed << ", s " << s);
     StateVector sv = sampling_state(false);
-    sv.apply_1q(1, qcsim::Mat2{s, 0.0, 0.0, s});
+    sv.apply_1q(1, qubolt::Mat2{s, 0.0, 0.0, s});
     ASSERT_NEAR(norm_squared(sv), s * s, kTol);
 
     std::vector<std::uint64_t> counts(want.size(), 0);
@@ -364,13 +364,13 @@ TEST(InvalidArgument, NegativeShots) {
 // apply_1q does not check unitarity, so a bad matrix gives an unsampleable state.
 TEST(Sample, ZeroTotalProbabilityThrows) {
   StateVector sv(2);
-  sv.apply_1q(0, qcsim::Mat2{0.0, 0.0, 0.0, 0.0});
+  sv.apply_1q(0, qubolt::Mat2{0.0, 0.0, 0.0, 0.0});
   EXPECT_THROW(sv.sample(5, 1), std::runtime_error);
 }
 
 TEST(Sample, NanProbabilityThrows) {
   StateVector sv(2);
-  sv.apply_1q(0, qcsim::Mat2{std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0, 1.0});
+  sv.apply_1q(0, qubolt::Mat2{std::numeric_limits<double>::quiet_NaN(), 0.0, 0.0, 1.0});
   ASSERT_TRUE(std::isnan(sv.probabilities()[0]));
   EXPECT_THROW(sv.sample(5, 1), std::runtime_error);
 }
@@ -379,7 +379,7 @@ TEST(Sample, InfiniteProbabilityThrows) {
   StateVector sv(2);
   // Finite, but its square overflows. An infinite entry would not do: complex
   // multiplication gives inf + NaN*i, whose norm is inf or NaN by library.
-  sv.apply_1q(0, qcsim::Mat2{1e200, 0.0, 0.0, 1.0});
+  sv.apply_1q(0, qubolt::Mat2{1e200, 0.0, 0.0, 1.0});
   ASSERT_TRUE(std::isinf(sv.probabilities()[0]));
   EXPECT_THROW(sv.sample(5, 1), std::runtime_error);
 }

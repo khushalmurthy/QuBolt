@@ -8,7 +8,7 @@
 
 #include <gtest/gtest.h>
 
-#include "qcsim/detail/index.hpp"
+#include "qubolt/detail/index.hpp"
 
 namespace {
 
@@ -27,14 +27,14 @@ std::size_t brute_insert_zero_bit(std::size_t value, int pos) {
 }
 
 // Usable in constant expressions, including above bit 31.
-static_assert(qcsim::detail::insert_zero_bit(0b111, 1) == 0b1101);
-static_assert(qcsim::detail::insert_zero_bit(std::size_t{3} << 39, 40) ==
+static_assert(qubolt::detail::insert_zero_bit(0b111, 1) == 0b1101);
+static_assert(qubolt::detail::insert_zero_bit(std::size_t{3} << 39, 40) ==
               ((std::size_t{1} << 39) | (std::size_t{1} << 41)));
 
 TEST(InsertZeroBit, AllSmallValuesAtEveryPosition) {
   for (int pos = 0; pos < kBits; ++pos)
     for (std::size_t value = 0; value < 4096; ++value)
-      ASSERT_EQ(qcsim::detail::insert_zero_bit(value, pos), brute_insert_zero_bit(value, pos))
+      ASSERT_EQ(qubolt::detail::insert_zero_bit(value, pos), brute_insert_zero_bit(value, pos))
           << "value " << value << ", pos " << pos;
 }
 
@@ -46,7 +46,7 @@ TEST(InsertZeroBit, RandomWideValuesAtEveryPosition) {
     const std::uint64_t raw = rng();
     const std::size_t value = raw >> (rng() % 64);
     for (int pos = 0; pos < kBits; ++pos)
-      ASSERT_EQ(qcsim::detail::insert_zero_bit(value, pos), brute_insert_zero_bit(value, pos))
+      ASSERT_EQ(qubolt::detail::insert_zero_bit(value, pos), brute_insert_zero_bit(value, pos))
           << "seed " << kSeed << ", value " << value << ", pos " << pos;
   }
 }
@@ -57,7 +57,7 @@ TEST(InsertZeroBit, BoundaryValuesAroundBit31And32) {
     for (const std::size_t value :
          {(one << shift) - 1, one << shift, (one << shift) + 1, ~std::size_t{0}}) {
       for (int pos = 0; pos < kBits; ++pos)
-        ASSERT_EQ(qcsim::detail::insert_zero_bit(value, pos), brute_insert_zero_bit(value, pos))
+        ASSERT_EQ(qubolt::detail::insert_zero_bit(value, pos), brute_insert_zero_bit(value, pos))
             << "value " << value << ", pos " << pos;
     }
   }

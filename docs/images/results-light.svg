@@ -1,9 +1,9 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 400" role="img" aria-labelledby="t d" font-family="-apple-system, BlinkMacSystemFont, 'Segoe UI', Helvetica, Arial, sans-serif">
-<title id="t">qcsim and cuStateVec run times at 28 qubits</title><desc id="d">Median seconds per circuit on a Tesla T4 in complex64, for a random circuit and a QFT, unfused and with gate fusion of 2 to 5 qubits. The numbers are in the table in the README.</desc>
+<title id="t">QuBolt and cuStateVec run times at 28 qubits</title><desc id="d">Median seconds per circuit on a Tesla T4 in complex64, for a random circuit and a QFT, unfused and with gate fusion of 2 to 5 qubits. The numbers are in the table in the README.</desc>
 <rect width="900" height="400" rx="10" fill="#ffffff"/>
 <text x="28" y="36" font-size="19" font-weight="600" fill="#191919">Seconds to simulate a 28-qubit circuit (lower is better)</text>
 <text x="28" y="59" font-size="13.5" fill="#666666">Tesla T4, single precision, median of 5 runs. Gate kernels only.</text>
-<rect x="650" y="25" width="12" height="12" rx="2.5" fill="#257de0"/><text x="668" y="36" font-size="13.5" fill="#191919">qcsim</text>
+<rect x="650" y="25" width="12" height="12" rx="2.5" fill="#257de0"/><text x="668" y="36" font-size="13.5" fill="#191919">QuBolt</text>
 <rect x="728" y="25" width="12" height="12" rx="2.5" fill="#f47230"/><text x="746" y="36" font-size="13.5" fill="#191919">NVIDIA cuStateVec</text>
 <text x="52" y="92" font-size="15" font-weight="600" fill="#191919">Random circuit</text>
 <line x1="52" x2="452" y1="345.0" y2="345.0" stroke="#666666" stroke-width="1"/><text x="44" y="349.0" font-size="12" fill="#666666" text-anchor="end">0</text>

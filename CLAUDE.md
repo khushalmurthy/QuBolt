@@ -1,11 +1,11 @@
-# qcsim
+# QuBolt
 C++20 quantum circuit simulator: OpenQASM -> IR -> passes -> CPU/CUDA backends, benchmarked vs cuStateVec.
 
 ## Commands
 - Build: `cmake --preset debug && cmake --build --preset debug`
 - ASan build: `cmake --preset asan && cmake --build --preset asan`
 - C++ tests: `ctest --preset debug`
-- Python tests: `cd tests/py && uv run pytest -q` (needs the debug build, or set `QCSIM_RUN`)
+- Python tests: `cd tests/py && uv run pytest -q` (needs the debug build, or set `QUBOLT_RUN`)
 
 ## Rules
 - Qubit 0 = least significant bit of the index (Qiskit order).

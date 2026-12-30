@@ -16,18 +16,18 @@
 
 #include <gtest/gtest.h>
 
-#include "qcsim/circuit.hpp"
-#include "qcsim/gates.hpp"
+#include "qubolt/circuit.hpp"
+#include "qubolt/gates.hpp"
 
-namespace qcsim_test {
+namespace qubolt_test {
 
-namespace g = qcsim::gates;
+namespace g = qubolt::gates;
 
 // One gate, with a printable form so a failure shows the circuit.
 struct Op {
   int control;  // -1 for an uncontrolled gate
   int target;
-  qcsim::Mat2 u;
+  qubolt::Mat2 u;
   std::string label;
 };
 
@@ -44,9 +44,9 @@ inline std::string describe(const Circuit& circuit) {
 }
 
 // The same gates as a library circuit.
-inline qcsim::Circuit to_ir(int n, const Circuit& circuit) {
-  qcsim::Circuit ir{n, {}};
-  for (const Op& op : circuit) ir.ops.push_back(qcsim::Gate{op.control, op.target, op.u});
+inline qubolt::Circuit to_ir(int n, const Circuit& circuit) {
+  qubolt::Circuit ir{n, {}};
+  for (const Op& op : circuit) ir.ops.push_back(qubolt::Gate{op.control, op.target, op.u});
   return ir;
 }
 
@@ -73,7 +73,7 @@ inline Circuit entangled_circuit(int n, std::mt19937_64& rng) {
 }
 
 inline Circuit random_circuit(int n, int depth, std::mt19937_64& rng) {
-  const std::vector<std::pair<const char*, qcsim::Mat2>> fixed = {
+  const std::vector<std::pair<const char*, qubolt::Mat2>> fixed = {
       {"h", g::H},     {"x", g::X}, {"y", g::Y},     {"z", g::Z},
       {"s", g::S},     {"sdg", g::Sdg}, {"t", g::T}, {"tdg", g::Tdg}};
   std::uniform_int_distribution<int> qubit(0, n - 1);
@@ -100,10 +100,10 @@ inline Circuit random_circuit(int n, int depth, std::mt19937_64& rng) {
 }
 
 // A dense k-qubit unitary: Gram-Schmidt on the rows of a Gaussian matrix.
-inline std::vector<qcsim::cplx> random_unitary(int k, std::mt19937_64& rng) {
+inline std::vector<qubolt::cplx> random_unitary(int k, std::mt19937_64& rng) {
   const std::size_t dim = std::size_t{1} << k;
   std::normal_distribution<double> normal;
-  std::vector<qcsim::cplx> m(dim * dim);
+  std::vector<qubolt::cplx> m(dim * dim);
   for (auto& z : m) {
     const double re = normal(rng);
     const double im = normal(rng);
@@ -111,7 +111,7 @@ inline std::vector<qcsim::cplx> random_unitary(int k, std::mt19937_64& rng) {
   }
   for (std::size_t r = 0; r < dim; ++r) {
     for (std::size_t p = 0; p < r; ++p) {
-      qcsim::cplx dot = 0.0;
+      qubolt::cplx dot = 0.0;
       for (std::size_t c = 0; c < dim; ++c) dot += std::conj(m[p * dim + c]) * m[r * dim + c];
       for (std::size_t c = 0; c < dim; ++c) m[r * dim + c] -= dot * m[p * dim + c];
     }
@@ -159,9 +159,9 @@ inline std::string describe_qubits(const std::vector<int>& qubits) {
 
 // A random circuit with dense matrix gates of 1..min(n, 5) qubits mixed in.
 // `description` receives a printable form (matrices follow from the seed).
-inline qcsim::Circuit mixed_circuit(int n, int depth, std::mt19937_64& rng,
-                                    std::string& description) {
-  qcsim::Circuit ir{n, {}};
+inline qubolt::Circuit mixed_circuit(int n, int depth, std::mt19937_64& rng,
+                                     std::string& description) {
+  qubolt::Circuit ir{n, {}};
   std::uniform_int_distribution<int> one_in_eight(0, 7);
   std::uniform_int_distribution<int> width(1, std::min(n, 5));
   std::vector<int> all(static_cast<std::size_t>(n));
@@ -172,7 +172,7 @@ inline qcsim::Circuit mixed_circuit(int n, int depth, std::mt19937_64& rng,
       std::shuffle(all.begin(), all.end(), rng);
       const std::vector<int> qubits(all.begin(), all.begin() + k);
       description += "  matrix " + describe_qubits(qubits) + '\n';
-      ir.ops.push_back(qcsim::MatrixGate{qubits, random_unitary(k, rng)});
+      ir.ops.push_back(qubolt::MatrixGate{qubits, random_unitary(k, rng)});
     } else {
       const Circuit one = random_circuit(n, 1, rng);
       description += describe(one);
@@ -199,4 +199,4 @@ template <class Got, class Want>
   return ::testing::AssertionSuccess();
 }
 
-}  // namespace qcsim_test
+}  // namespace qubolt_test

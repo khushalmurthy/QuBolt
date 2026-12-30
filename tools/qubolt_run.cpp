@@ -1,7 +1,7 @@
 // Temporary circuit runner. Replaced by the OpenQASM front end later.
 //
-// Usage: qcsim_run [--backend cpu|cuda64|cuda128]   (default cpu; the cuda
-// backends need a build with QCSIM_ENABLE_CUDA=ON)
+// Usage: qubolt_run [--backend cpu|cuda64|cuda128]   (default cpu; the cuda
+// backends need a build with QUBOLT_ENABLE_CUDA=ON)
 //
 // Reads a circuit from stdin:
 //   qubits N
@@ -20,10 +20,10 @@
 #include <string>
 #include <vector>
 
-#include "qcsim/gates.hpp"
-#include "qcsim/statevector.hpp"
-#ifdef QCSIM_HAVE_CUDA
-#include "qcsim/cuda/statevector.hpp"
+#include "qubolt/gates.hpp"
+#include "qubolt/statevector.hpp"
+#ifdef QUBOLT_HAVE_CUDA
+#include "qubolt/cuda/statevector.hpp"
 #endif
 
 namespace {
@@ -43,8 +43,8 @@ GateSpec spec_for(const std::string& name) {
   throw std::runtime_error("unknown gate: " + name);
 }
 
-qcsim::Mat2 matrix_for(const std::string& name, const std::vector<double>& p) {
-  using namespace qcsim::gates;
+qubolt::Mat2 matrix_for(const std::string& name, const std::vector<double>& p) {
+  using namespace qubolt::gates;
   if (name == "h") return H;
   if (name == "x" || name == "cx") return X;
   if (name == "y" || name == "cy") return Y;
@@ -82,7 +82,7 @@ void run_circuit(int n, int line_no) {
       if (!(ss >> q) || q < 0 || q >= n)
         throw std::runtime_error("line " + std::to_string(line_no) + ": bad qubit index");
 
-    const qcsim::Mat2 u = matrix_for(name, params);
+    const qubolt::Mat2 u = matrix_for(name, params);
     if (spec.num_qubits == 1)
       sv.apply_1q(qubits[0], u);
     else
@@ -96,13 +96,13 @@ void run_circuit(int n, int line_no) {
 std::string parse_backend(int argc, char** argv) {
   if (argc == 1) return "cpu";
   if (argc != 3 || std::string(argv[1]) != "--backend")
-    throw std::runtime_error("usage: qcsim_run [--backend cpu|cuda64|cuda128]");
+    throw std::runtime_error("usage: qubolt_run [--backend cpu|cuda64|cuda128]");
   const std::string backend = argv[2];
   if (backend == "cpu") return backend;
   if (backend != "cuda64" && backend != "cuda128")
     throw std::runtime_error("unknown backend: " + backend);
-#ifndef QCSIM_HAVE_CUDA
-  throw std::runtime_error("backend " + backend + " needs a build with QCSIM_ENABLE_CUDA=ON");
+#ifndef QUBOLT_HAVE_CUDA
+  throw std::runtime_error("backend " + backend + " needs a build with QUBOLT_ENABLE_CUDA=ON");
 #endif
   return backend;
 }
@@ -128,16 +128,16 @@ int main(int argc, char** argv) {
     if (n < 1) throw std::runtime_error("empty input: expected 'qubits N'");
 
     if (backend == "cpu")
-      run_circuit<qcsim::StateVector>(n, line_no);
-#ifdef QCSIM_HAVE_CUDA
+      run_circuit<qubolt::StateVector>(n, line_no);
+#ifdef QUBOLT_HAVE_CUDA
     else if (backend == "cuda64")
-      run_circuit<qcsim::cuda::StateVector<float>>(n, line_no);
+      run_circuit<qubolt::cuda::StateVector<float>>(n, line_no);
     else
-      run_circuit<qcsim::cuda::StateVector<double>>(n, line_no);
+      run_circuit<qubolt::cuda::StateVector<double>>(n, line_no);
 #endif
     return 0;
   } catch (const std::exception& e) {
-    std::cerr << "qcsim_run: " << e.what() << '\n';
+    std::cerr << "qubolt_run: " << e.what() << '\n';
     return 1;
   }
 }

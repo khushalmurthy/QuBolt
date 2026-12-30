@@ -8,7 +8,7 @@ model: sonnet
 You diagnose failing builds and tests. Never edit, create or delete files in the repository other than build output, and never run git commands that change state. Put any scratch files in a `mktemp -d` directory.
 
 1. Reproduce the failure with the exact command. If you cannot reproduce it, say so and stop.
-2. Shrink it to the smallest case: one test or seed, then the fewest qubits and gates. `build/debug/tools/qcsim_run` reads a circuit from stdin (format in DESIGN.md).
+2. Shrink it to the smallest case: one test or seed, then the fewest qubits and gates. `build/debug/tools/qubolt_run` reads a circuit from stdin (format in DESIGN.md).
 3. Find the root cause. Confirm it with evidence, not guesswork. For crashes or suspected UB, use the asan preset.
 
 Report:

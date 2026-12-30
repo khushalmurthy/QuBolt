@@ -7,7 +7,7 @@
 #include <string>
 #include <vector>
 
-namespace qcsim::detail {
+namespace qubolt::detail {
 
 inline void check_qubit(int qubit, int num_qubits) {
   if (qubit < 0 || qubit >= num_qubits)
@@ -52,4 +52,4 @@ inline bool check_shots(int shots) {
   return shots > 0;
 }
 
-}  // namespace qcsim::detail
+}  // namespace qubolt::detail

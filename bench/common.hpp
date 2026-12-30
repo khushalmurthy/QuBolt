@@ -18,9 +18,9 @@
 #include <thread>
 #include <vector>
 
-#include "qcsim/cuda/statevector.hpp"
+#include "qubolt/cuda/statevector.hpp"
 
-namespace qcsim::bench {
+namespace qubolt::bench {
 
 // A configuration that does not fit in GPU memory: skipped, not fatal.
 class OutOfMemory : public std::runtime_error {
@@ -37,10 +37,10 @@ inline void check(cudaError_t status, const char* what) {
 // The library has one error type, so running out of memory is recognised from
 // its message: either its own up-front test or a failed cudaMalloc.
 template <class Real>
-qcsim::cuda::StateVector<Real> make_state(int qubits) {
+qubolt::cuda::StateVector<Real> make_state(int qubits) {
   try {
-    return qcsim::cuda::StateVector<Real>(qubits);
-  } catch (const qcsim::cuda::Error& e) {
+    return qubolt::cuda::StateVector<Real>(qubits);
+  } catch (const qubolt::cuda::Error& e) {
     const std::string message = e.what();
     if (message.find("not enough GPU memory") != std::string::npos ||
         message.find(cudaGetErrorString(cudaErrorMemoryAllocation)) != std::string::npos)
@@ -267,4 +267,4 @@ inline std::string csv_quoted(const std::string& field) {
   return out + "\"";
 }
 
-}  // namespace qcsim::bench
+}  // namespace qubolt::bench

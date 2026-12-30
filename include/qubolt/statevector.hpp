@@ -4,9 +4,9 @@
 #include <cstdint>
 #include <vector>
 
-#include "qcsim/gates.hpp"
+#include "qubolt/gates.hpp"
 
-namespace qcsim {
+namespace qubolt {
 
 /// Dense statevector of `num_qubits` qubits.
 ///
@@ -41,4 +41,4 @@ class StateVector {
   std::vector<std::complex<double>> amps_;
 };
 
-}  // namespace qcsim
+}  // namespace qubolt

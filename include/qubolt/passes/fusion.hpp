@@ -1,8 +1,8 @@
 #pragma once
 
-#include "qcsim/circuit.hpp"
+#include "qubolt/circuit.hpp"
 
-namespace qcsim {
+namespace qubolt {
 
 /// Returns an equivalent circuit in which neighbouring gates are merged into
 /// blocks of at most `max_qubits` (1..5) qubits. A gate wider than that, and an
@@ -10,4 +10,4 @@ namespace qcsim {
 /// bad `max_qubits` or a bad operation.
 Circuit fuse(const Circuit& circuit, int max_qubits);
 
-}  // namespace qcsim
+}  // namespace qubolt

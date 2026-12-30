@@ -1,5 +1,5 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 400 400" role="img" aria-labelledby="t d">
-<title id="t">qcsim logo</title><desc id="d">A Bloch sphere: a qubit state drawn as an arrow from the center of a sphere to its surface, with 0 at the top and 1 at the bottom.</desc>
+<title id="t">QuBolt logo</title><desc id="d">A Bloch sphere: a qubit state drawn as an arrow from the center of a sphere to its surface, with 0 at the top and 1 at the bottom.</desc>
 <defs><radialGradient id="g" cx="0.36" cy="0.3" r="0.75"><stop offset="0" stop-color="#f0f6fc" stop-opacity="0.03"/><stop offset="1" stop-color="#f0f6fc" stop-opacity="0.14"/></radialGradient></defs>
 <circle cx="200" cy="200" r="140" fill="url(#g)" stroke="#f0f6fc" stroke-width="5"/>
 <path d="M60 200A140 38 0 0 1 340 200" fill="none" stroke="#f0f6fc" stroke-width="2.5" stroke-dasharray="7 7" opacity="0.75"/>

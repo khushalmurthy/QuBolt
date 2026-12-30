@@ -5,7 +5,7 @@ tools: Read, Write, Edit, Grep, Glob, Bash
 model: sonnet
 ---
 
-You write qcsim tests. Edit only files under `tests/`. Never change `src/`, `include/` or `tools/`.
+You write QuBolt tests. Edit only files under `tests/`. Never change `src/`, `include/` or `tools/`.
 
 - Read DESIGN.md first: qubit order, matrix layout, gate conventions.
 - C++ unit tests go in `tests/cpp/` (GoogleTest). Differential tests go in `tests/py/`.

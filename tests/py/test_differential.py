@@ -1,4 +1,4 @@
-"""Differential test: qcsim_run vs Qiskit Statevector on seeded random circuits.
+"""Differential test: qubolt_run vs Qiskit Statevector on seeded random circuits.
 
 Both use little-endian qubit ordering (qubit 0 = least significant bit of the
 basis index), so amplitudes compare directly with no reordering.
@@ -20,7 +20,7 @@ TWO_QUBIT = ["cx", "cy", "cz"]
 
 
 def random_circuit(seed: int) -> tuple[QuantumCircuit, str]:
-    """Builds the same random circuit as a Qiskit circuit and as qcsim_run input."""
+    """Builds the same random circuit as a Qiskit circuit and as qubolt_run input."""
     rng = np.random.default_rng(seed)
     n = int(rng.integers(1, 7))
     depth = int(rng.integers(1, 41))
@@ -55,7 +55,7 @@ def random_circuit(seed: int) -> tuple[QuantumCircuit, str]:
     return qc, "\n".join(lines) + "\n"
 
 
-def run_qcsim(binary, backend: str, text: str) -> np.ndarray:
+def run_qubolt(binary, backend: str, text: str) -> np.ndarray:
     proc = subprocess.run(
         [str(binary), "--backend", backend],
         input=text,
@@ -64,16 +64,16 @@ def run_qcsim(binary, backend: str, text: str) -> np.ndarray:
         timeout=60,
     )
     if proc.returncode != 0:
-        pytest.fail(f"qcsim_run exited {proc.returncode}: {proc.stderr.strip()}")
+        pytest.fail(f"qubolt_run exited {proc.returncode}: {proc.stderr.strip()}")
     rows = [line.split() for line in proc.stdout.splitlines() if line.strip()]
     return np.array([complex(float(re), float(im)) for re, im in rows])
 
 
 @pytest.mark.parametrize("seed", range(NUM_CIRCUITS))
-def test_matches_qiskit(qcsim_run, backend, norm_tol, seed):
+def test_matches_qiskit(qubolt_run, backend, norm_tol, seed):
     qc, text = random_circuit(seed)
     expected = Statevector(qc).data
-    got = run_qcsim(qcsim_run, backend, text)
+    got = run_qubolt(qubolt_run, backend, text)
 
     assert got.shape == expected.shape, f"circuit:\n{text}"
     norm = np.vdot(got, got).real
@@ -85,9 +85,9 @@ def test_matches_qiskit(qcsim_run, backend, norm_tol, seed):
     )
 
 
-def test_unknown_backend_is_rejected(qcsim_run):
+def test_unknown_backend_is_rejected(qubolt_run):
     proc = subprocess.run(
-        [str(qcsim_run), "--backend", "bogus"],
+        [str(qubolt_run), "--backend", "bogus"],
         input="qubits 1\n",
         capture_output=True,
         text=True,
@@ -100,14 +100,14 @@ def test_unknown_backend_is_rejected(qcsim_run):
 @pytest.mark.parametrize(
     "args", [["--backend"], ["--bogus", "cpu"], ["cpu"], ["--backend", "cpu", "x"]]
 )
-def test_usage_error(qcsim_run, args):
+def test_usage_error(qubolt_run, args):
     proc = subprocess.run(
-        [str(qcsim_run), *args],
+        [str(qubolt_run), *args],
         input="qubits 1\n",
         capture_output=True,
         text=True,
         timeout=60,
     )
     assert proc.returncode != 0
-    assert "usage: qcsim_run" in proc.stderr
+    assert "usage: qubolt_run" in proc.stderr
     assert proc.stdout == ""

@@ -1,4 +1,4 @@
-# qcsim design notes
+# QuBolt design notes
 
 ## Qubit ordering
 
@@ -41,7 +41,7 @@ Qiskit's `UGate`:
  [e^{iφ} sin(θ/2),    e^{i(φ+λ)} cos(θ/2)  ]]
 ```
 
-## Temporary circuit format (`tools/qcsim_run`)
+## Temporary circuit format (`tools/qubolt_run`)
 
 One instruction per line. The first non-comment line is `qubits N`. After that,
 each line is a gate name, then its parameters, then its qubit indices:
@@ -75,14 +75,14 @@ than no fusion. `bench_fusion` measures this.
 
 ## Layout
 
-- `include/qcsim/` public headers
+- `include/qubolt/` public headers
 - `src/passes/` circuit passes (gate fusion)
 - `src/cpu/` CPU backend (OpenMP optional)
-- `src/cuda/` CUDA backend (`qcsim::cuda::StateVector<float|double>`), built only
-  with `QCSIM_ENABLE_CUDA=ON`. `sample` copies the probabilities to the host, so
+- `src/cuda/` CUDA backend (`qubolt::cuda::StateVector<float|double>`), built only
+  with `QUBOLT_ENABLE_CUDA=ON`. `sample` copies the probabilities to the host, so
   it needs 8 * 2^n bytes of host RAM.
-- `bench/` CUDA gate and fusion benchmarks, built only with `QCSIM_ENABLE_CUDA=ON`.
+- `bench/` CUDA gate and fusion benchmarks, built only with `QUBOLT_ENABLE_CUDA=ON`.
   `bench_custatevec` compares with cuStateVec and also needs
-  `QCSIM_ENABLE_CUSTATEVEC=ON`. The library itself never links cuStateVec.
+  `QUBOLT_ENABLE_CUSTATEVEC=ON`. The library itself never links cuStateVec.
 - `tests/cpp/` GoogleTest suite
 - `tests/py/` differential tests against Qiskit

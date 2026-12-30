@@ -39,7 +39,7 @@ jobs:
       - name: Python tests
         working-directory: tests/py
         env:
-          QCSIM_RUN: ${{ github.workspace }}/build/release/tools/qcsim_run
+          QUBOLT_RUN: ${{ github.workspace }}/build/release/tools/qubolt_run
         run: uv run --locked pytest -q
 
   cuda-compile:
@@ -60,7 +60,7 @@ jobs:
       - name: Configure
         run: >
           cmake -S . -B build/cuda-ci -G Ninja -DCMAKE_BUILD_TYPE=Release
-          -DQCSIM_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;89"
+          -DQUBOLT_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;89"
 
       - name: Build
         run: cmake --build build/cuda-ci
@@ -79,9 +79,9 @@ jobs:
         run: |
           site="$(pip show custatevec-cu12 | sed -n 's/^Location: //p')"
           cmake -S . -B build/cuda-custatevec-ci -G Ninja -DCMAKE_BUILD_TYPE=Release \
-            -DQCSIM_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;89" \
-            -DQCSIM_BUILD_TESTS=OFF -DQCSIM_BUILD_TOOLS=OFF \
-            -DQCSIM_ENABLE_CUSTATEVEC=ON -DCUQUANTUM_ROOT="$site/cuquantum"
+            -DQUBOLT_ENABLE_CUDA=ON -DCMAKE_CUDA_ARCHITECTURES="75;86;89" \
+            -DQUBOLT_BUILD_TESTS=OFF -DQUBOLT_BUILD_TOOLS=OFF \
+            -DQUBOLT_ENABLE_CUSTATEVEC=ON -DCUQUANTUM_ROOT="$site/cuquantum"
 
       - name: Build the cuStateVec benchmark
         run: cmake --build build/cuda-custatevec-ci --target bench_custatevec

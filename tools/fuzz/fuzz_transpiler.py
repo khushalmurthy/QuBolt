@@ -1,7 +1,7 @@
-"""Fuzz Qiskit's transpiler, using qcsim_run as the simulator.
+"""Fuzz Qiskit's transpiler, using qubolt_run as the simulator.
 
 For each seed: build a random circuit, transpile it at optimization levels 0-3
-(no coupling map), simulate original and transpiled with qcsim_run, undo the
+(no coupling map), simulate original and transpiled with qubolt_run, undo the
 final qubit permutation and require fidelity >= 1 - 1e-10.
 
 Both circuits are simulated behind the same seeded layer of random u gates, one
@@ -17,14 +17,14 @@ infidelity (1 - fidelity) and norm error:
     precision loss   above 1e-10, up to 1e-6
     wrong result     above 1e-6, or NaN, or a non-finite angle from Qiskit
 
-"error" (an exception or a qcsim_run crash) is neither; it is saved too.
+"error" (an exception or a qubolt_run crash) is neither; it is saved too.
 
 Exit codes:
     0  no wrong results and no errors (precision loss is allowed)
     1  at least one wrong result (also: --check-permutation failed)
     2  errors but no wrong results (also: bad usage or missing binary)
 
-Run from the repo root (needs the debug build, or --binary / QCSIM_RUN):
+Run from the repo root (needs the debug build, or --binary / QUBOLT_RUN):
 
     uv run --project tests/py python tools/fuzz/fuzz_transpiler.py --seeds 1000
 
@@ -36,10 +36,10 @@ is ever overwritten or deleted, and no directory is made with nothing to save.
 The seed fixes the input circuit, but not always Qiskit's output: with several
 two-qubit gates in the basis it can vary between runs (Qiskit issue #17218), so
 --start S --seeds 1 may not show a failure again. The saved JSON is the
-reproducible record. Its "transpiled" text is qcsim_run input:
+reproducible record. Its "transpiled" text is qubolt_run input:
 
     python3 -c 'import json, sys; print(json.load(open(sys.argv[1]))["transpiled"])' \\
-        RECORD.json | build/debug/tools/qcsim_run
+        RECORD.json | build/debug/tools/qubolt_run
 """
 
 import argparse
@@ -153,7 +153,7 @@ def ops(qc: QuantumCircuit) -> list:
 
 
 def serialize(qc: QuantumCircuit) -> str:
-    """qcsim_run input text. Raises on anything it cannot express exactly."""
+    """qubolt_run input text. Raises on anything it cannot express exactly."""
     lines = [f"qubits {qc.num_qubits}"]
     supported = set(ONE_QUBIT + ROTATIONS + ["u", "u3", "cx", "cy", "cz"])
     for name, params, qubits in ops(qc):
@@ -175,11 +175,11 @@ def simulate(binary: Path, text: str, n: int) -> np.ndarray:
         [str(binary)], input=text, capture_output=True, text=True, timeout=60
     )
     if proc.returncode != 0:
-        raise RuntimeError(f"qcsim_run exited {proc.returncode}: {proc.stderr.strip()}")
+        raise RuntimeError(f"qubolt_run exited {proc.returncode}: {proc.stderr.strip()}")
     rows = [line.split() for line in proc.stdout.splitlines()]
     state = np.array([complex(float(re), float(im)) for re, im in rows])
     if state.shape != (2**n,):
-        raise RuntimeError(f"qcsim_run printed {state.size} amplitudes, expected {2**n}")
+        raise RuntimeError(f"qubolt_run printed {state.size} amplitudes, expected {2**n}")
     return state
 
 
@@ -306,7 +306,7 @@ def run_seed(seed: int, args, stats: dict) -> None:
             clean, out = prepend_layer(clean, layer), prepend_layer(out, layer)
             record["transpiled_ops"] = ops(out)
             record["transpiled"] = serialize(out)
-            # qcsim_run cannot read nan or inf, which would look like an "error".
+            # qubolt_run cannot read nan or inf, which would look like an "error".
             angles = [p for _, params, _ in record["transpiled_ops"] for p in params]
             if not np.all(np.isfinite(angles)):
                 stats["comparisons"] += 1
@@ -374,7 +374,7 @@ def main() -> int:
     parser.add_argument(
         "--binary",
         type=Path,
-        default=os.environ.get("QCSIM_RUN") or REPO / "build/debug/tools/qcsim_run",
+        default=os.environ.get("QUBOLT_RUN") or REPO / "build/debug/tools/qubolt_run",
     )
     parser.add_argument("--plant-bug", action="store_true", help="corrupt one transpiled gate")
     parser.add_argument("--skip-permutation", action="store_true", help="do not undo the layout")
@@ -383,7 +383,7 @@ def main() -> int:
 
     args.binary = args.binary.resolve()
     if not args.binary.is_file():
-        parser.error(f"qcsim_run not found at {args.binary}; build it or pass --binary")
+        parser.error(f"qubolt_run not found at {args.binary}; build it or pass --binary")
     if args.check_permutation:
         return 0 if check_permutation(args.binary) else 1
     args.default_out, args.out_created = args.out is None, False

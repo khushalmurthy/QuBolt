@@ -1,14 +1,14 @@
-#include "qcsim/statevector.hpp"
+#include "qubolt/statevector.hpp"
 
 #include <cstddef>
 #include <limits>
 #include <stdexcept>
 #include <string>
 
-#include "qcsim/detail/checks.hpp"
-#include "qcsim/detail/sampling.hpp"
+#include "qubolt/detail/checks.hpp"
+#include "qubolt/detail/sampling.hpp"
 
-namespace qcsim {
+namespace qubolt {
 
 namespace {
 
@@ -97,4 +97,4 @@ std::vector<std::uint64_t> StateVector::sample(int shots, std::uint64_t seed) co
   return detail::sample_from_probabilities(probabilities(), shots, seed);
 }
 
-}  // namespace qcsim
+}  // namespace qubolt

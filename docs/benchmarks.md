@@ -1,7 +1,10 @@
 # Benchmarks
 
-How qcsim is measured on a GPU, the full results, and what they do not show. For the short
+How QuBolt is measured on a GPU, the full results, and what they do not show. For the short
 version, see the [README](../README.md#results). Run all commands from the repo root.
+
+The project was renamed to QuBolt. The files in `bench/results/` record past runs and are
+unchanged, so "qcsim" there is the old name.
 
 - [Setup](#setup)
 - [Gate benchmark](#gate-benchmark)
@@ -19,7 +22,7 @@ cmake --build --preset cuda-debug
 ctest --preset cuda-debug
 cd tests/py
 for b in cpu cuda64 cuda128; do
-  QCSIM_RUN="$PWD/../../build/cuda-debug/tools/qcsim_run" QCSIM_BACKEND=$b uv run pytest -q
+  QUBOLT_RUN="$PWD/../../build/cuda-debug/tools/qubolt_run" QUBOLT_BACKEND=$b uv run pytest -q
 done
 ```
 
@@ -62,7 +65,7 @@ rows stay near 50%.
 
 ## Gate fusion benchmark
 
-`qcsim::fuse(circuit, k)` multiplies neighboring gates into matrices on up to `k`
+`qubolt::fuse(circuit, k)` multiplies neighboring gates into matrices on up to `k`
 qubits, so the state is read and written fewer times. `bench_fusion` times two
 28-qubit circuits, unfused and with `k` = 1 to 5, in both precisions:
 
@@ -83,7 +86,7 @@ circuit:
 | qft | complex64 | 5.43 s | - | 1.10x | 1.39x | 1.83x | 1.81x |
 | qft | complex128, before tuning | 10.22 s | 1.00x | 0.95x | 0.44x | 0.34x | 0.24x |
 
-- **complex64** is measured after the [kernel tuning](#kernel-tuning). It is the qcsim
+- **complex64** is measured after the [kernel tuning](#kernel-tuning). It is the QuBolt
   part of the [cuStateVec comparison](#custatevec-comparison), which does not run `k` = 1:
   [t4-custatevec-complex64-tuned.csv](../bench/results/t4-custatevec-complex64-tuned.csv).
 - **complex128** is from before the tuning, which made its kernels for `k` >= 2 faster:
@@ -115,16 +118,16 @@ kernel's code size. Now the two are close: 1.80 s against 1.70 s, and 3.00 s aga
 
 ## cuStateVec comparison
 
-`bench_custatevec` times the two circuits above on qcsim and on
+`bench_custatevec` times the two circuits above on QuBolt and on
 [NVIDIA cuStateVec](https://docs.nvidia.com/cuda/cuquantum/latest/custatevec/index.html),
 unfused and fused with `k` = 2 to 5. cuStateVec is optional: only this benchmark
-uses it, and only with `QCSIM_ENABLE_CUSTATEVEC=ON`. The package must match the
+uses it, and only with `QUBOLT_ENABLE_CUSTATEVEC=ON`. The package must match the
 major version of your CUDA toolkit: `custatevec-cu12` or `custatevec-cu13`.
 
 ```sh
 pip install custatevec-cu13==1.16.0
 site="$(pip show custatevec-cu13 | sed -n 's/^Location: //p')"
-cmake --preset cuda-release -DQCSIM_ENABLE_CUSTATEVEC=ON -DCUQUANTUM_ROOT="$site/cuquantum"
+cmake --preset cuda-release -DQUBOLT_ENABLE_CUSTATEVEC=ON -DCUQUANTUM_ROOT="$site/cuquantum"
 cmake --build --preset cuda-release
 build/cuda-release/bench/bench_custatevec --self-test --qubits 20
 build/cuda-release/bench/bench_custatevec build/cuda-release/bench_custatevec.csv
@@ -148,8 +151,8 @@ each part its own file. 28 qubits in complex128 needs about 8.7 GB of free GPU m
 for the two states, plus cuStateVec's workspace, and 4.3 GB of host RAM.
 
 Measured on a Tesla T4 (driver 580.82.07, CUDA 13.0, cuStateVec 1.16.0) at 28 qubits
-in complex64. Times are medians of 5 runs. The ratio is cuStateVec time / qcsim time,
-so above 1 means qcsim is faster. The qcsim kernels are the [tuned](#kernel-tuning)
+in complex64. Times are medians of 5 runs. The ratio is cuStateVec time / QuBolt time,
+so above 1 means QuBolt is faster. The QuBolt kernels are the [tuned](#kernel-tuning)
 ones. The full data is in
 [t4-custatevec-complex64-tuned.csv](../bench/results/t4-custatevec-complex64-tuned.csv),
 and the same run before the tuning is in
@@ -158,19 +161,19 @@ and the same run before the tuning is in
 
 | Circuit | | Unfused | k=2 | k=3 | k=4 | k=5 |
 |---|---|---|---|---|---|---|
-| random | qcsim | 6.84 s | 2.70 s | 1.58 s | 1.70 s | 1.80 s |
+| random | QuBolt | 6.84 s | 2.70 s | 1.58 s | 1.70 s | 1.80 s |
 | random | cuStateVec | 6.36 s | 2.53 s | 1.88 s | 1.80 s | 1.74 s |
 | random | ratio | 0.93 | 0.94 | noisy | 1.06 | 0.97 |
-| qft | qcsim | 5.43 s | 4.93 s | 3.90 s | 2.97 s | 3.00 s |
+| qft | QuBolt | 5.43 s | 4.93 s | 3.90 s | 2.97 s | 3.00 s |
 | qft | cuStateVec | 5.04 s | 4.58 s | 3.84 s | 3.01 s | 2.95 s |
 | qft | ratio | 0.93 | 0.93 | 0.99 | 1.01 | 0.98 |
 
 - **Unfused and `k` = 2:** cuStateVec takes 6-7% less time.
 - **`k` = 3 on `random`:** too noisy to pick a winner. The runs spread by 27% of their
-  median for qcsim and by 20% for cuStateVec.
+  median for QuBolt and by 20% for cuStateVec.
 - **`k` = 3 on `qft`, and `k` = 4 and 5:** no clear winner. The medians differ by 1% to
   6%, and the two libraries' run times overlap.
-- **`k` = 5:** the tuning cut qcsim's time by 37% on `random` and by 42% on `qft`.
+- **`k` = 5:** the tuning cut QuBolt's time by 37% on `random` and by 42% on `qft`.
   Before it, the ratios were 0.61 and 0.56.
 - Every row hit the T4's 70 W power cap (`throttle_reasons` 0x4).
 
