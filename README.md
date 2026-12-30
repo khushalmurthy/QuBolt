@@ -5,7 +5,7 @@
   <img src="docs/images/logo-light.svg" alt="qcsim logo: a qubit drawn as an arrow inside a Bloch sphere" width="190">
 </picture>
 
-# qcsim
+# QuBolt
 
 **Quantum circuits on a GPU, checked against Qiskit and raced against NVIDIA.**
 
